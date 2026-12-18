@@ -1,0 +1,15 @@
+{
+  "name": "@chegar/game-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test tests/engine.test.ts tests/challenges.test.ts tests/performance.test.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

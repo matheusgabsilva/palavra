@@ -1,0 +1,2 @@
+# Lista de bloqueio editorial (uma palavra por linha, maiúsculas ou minúsculas)
+# Linhas iniciadas com # são ignoradas.

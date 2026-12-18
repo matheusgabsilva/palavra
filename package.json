@@ -1,0 +1,21 @@
+{
+  "name": "chegar-na-palavra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chegar na Palavra — Jogo web de escada de palavras em português brasileiro",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/game-engine"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:api": "npm --workspace=apps/api run dev",
+    "build": "npm --workspace=packages/game-engine run build && npm --workspace=apps/api run build && npm --workspace=apps/web run build",
+    "test": "npm --workspace=packages/game-engine run test && npm --workspace=apps/api run test",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

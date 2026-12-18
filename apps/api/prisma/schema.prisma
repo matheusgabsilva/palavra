@@ -1,0 +1,136 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Word {
+  id            Int      @id @default(autoincrement())
+  canonical     String   @unique
+  normalized    String
+  length        Int
+  primarySource String
+  sources       String[]
+  sourceVersion String?
+  grammatical   String?
+  frequency     Int?
+  status        String   @default("approved") // approved | pending | blocked
+  blockReason   String?
+  isProperNoun  Boolean  @default(false)
+  importedAt    DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  curation      WordCuration?
+
+  @@index([length, normalized])
+  @@index([normalized])
+  @@index([status, length])
+}
+
+model WordCuration {
+  id           Int      @id @default(autoincrement())
+  wordId       Int      @unique
+  word         Word     @relation(fields: [wordId], references: [id], onDelete: Cascade)
+  definition   String?
+  meaningPtBr  String?
+  familiarity  Int?
+  category     String
+  rationale    String?
+  notes        String?
+  provider     String
+  model        String
+  reviewStatus String   @default("pending_review") // pending_review | approved | rejected
+  uncertain    Boolean  @default(false)
+  promptTokens Int?
+  outputTokens Int?
+  analyzedAt   DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([reviewStatus])
+  @@index([category])
+}
+
+model ChallengeEvaluation {
+  id               Int      @id @default(autoincrement())
+  difficulty       String
+  startWord        String
+  targetWord       String
+  optimalDistance  Int
+  familiarityScore Int?
+  obscurityRisk    String
+  frustrationRisk  String
+  recommendation   String   // approve | review | reject
+  rationale        String?
+  provider         String
+  model            String
+  reviewStatus     String   @default("pending_review")
+  promptTokens     Int?
+  outputTokens     Int?
+  analyzedAt       DateTime @default(now())
+
+  @@unique([difficulty, startWord, targetWord])
+  @@index([recommendation])
+}
+
+model AdminAuditLog {
+  id          Int      @id @default(autoincrement())
+  action      String   // approve | reject | edit | mark_pending | curate_batch
+  targetType  String   // word_curation | challenge_evaluation
+  targetId    String
+  detailsJson String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model DictionaryImportRun {
+  id                    Int      @id @default(autoincrement())
+  startedAt             DateTime @default(now())
+  finishedAt            DateTime?
+  totalRawEntries       Int
+  totalImported         Int
+  totalDuplicates       Int
+  totalDiscarded        Int
+  discardBreakdownJson  String
+  lengthDistributionJson String
+  sourcesSummaryJson    String
+}
+
+model Challenge {
+  id              Int      @id @default(autoincrement())
+  difficulty      String
+  startWord       String
+  targetWord      String
+  optimalDistance Int
+  maxJumps        Int
+  createdAt       DateTime @default(now())
+  games           Game[]
+
+  @@index([difficulty, startWord])
+}
+
+model Game {
+  id          String     @id @default(uuid())
+  challengeId Int
+  challenge   Challenge  @relation(fields: [challengeId], references: [id])
+  status      String     @default("active") // active | won | lost | abandoned
+  jumpsUsed   Int        @default(0)
+  stars       Int?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  finishedAt  DateTime?
+  moves       GameMove[]
+}
+
+model GameMove {
+  id        Int      @id @default(autoincrement())
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  stepOrder Int
+  word      String
+  createdAt DateTime @default(now())
+
+  @@unique([gameId, stepOrder])
+}

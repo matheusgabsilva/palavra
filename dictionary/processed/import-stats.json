@@ -1,0 +1,90 @@
+{
+  "totalRawEntries": 581929,
+  "totalUniqueWords": 507535,
+  "totalApproved": 499077,
+  "totalBlocked": 8458,
+  "totalPending": 0,
+  "totalDuplicates": 23189,
+  "totalDiscarded": 51205,
+  "discardBreakdown": {
+    "empty": 2,
+    "compound_space": 119,
+    "compound_hyphen": 49004,
+    "abbreviation_dot": 1929,
+    "apostrophe": 86,
+    "digits": 0,
+    "invalid_chars": 13,
+    "single_letter": 52
+  },
+  "lengthDistribution": {
+    "2": 277,
+    "3": 1456,
+    "4": 5040,
+    "5": 14217,
+    "6": 28921,
+    "7": 47023,
+    "8": 65162,
+    "9": 76100,
+    "10": 77591,
+    "11": 66436,
+    "12": 49476,
+    "13": 32576,
+    "14": 19623,
+    "15": 10938,
+    "16": 5862,
+    "17": 3101,
+    "18": 1674,
+    "19": 917,
+    "20": 489,
+    "21": 264,
+    "22": 178,
+    "23": 92,
+    "24": 54,
+    "25": 26,
+    "26": 15,
+    "27": 13,
+    "28": 8,
+    "29": 3,
+    "30": 3
+  },
+  "sourcesSummary": [
+    {
+      "source": "pythonprobr-palavras",
+      "version": "master-libreoffice-pt_BR",
+      "rawLines": 320140,
+      "accepted": 267998,
+      "duplicatesWithinSource": 947,
+      "duplicatesFromPreviousSources": 0,
+      "discarded": 51195,
+      "discardBreakdown": {
+        "empty": 1,
+        "compound_space": 119,
+        "compound_hyphen": 49002,
+        "abbreviation_dot": 1929,
+        "apostrophe": 86,
+        "digits": 0,
+        "invalid_chars": 13,
+        "single_letter": 45
+      }
+    },
+    {
+      "source": "ime-usp-br-utf8",
+      "version": "cc-by-br-utf8",
+      "rawLines": 261789,
+      "accepted": 239537,
+      "duplicatesWithinSource": 310,
+      "duplicatesFromPreviousSources": 21932,
+      "discarded": 10,
+      "discardBreakdown": {
+        "empty": 1,
+        "compound_space": 0,
+        "compound_hyphen": 2,
+        "abbreviation_dot": 0,
+        "apostrophe": 0,
+        "digits": 0,
+        "invalid_chars": 0,
+        "single_letter": 7
+      }
+    }
+  ]
+}
