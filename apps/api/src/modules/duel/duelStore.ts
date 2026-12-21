@@ -77,7 +77,7 @@ function drawChallengeForDuel(
     maxJumps: number;
   } | null = null;
 
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const auto = generator.drawAutoChallenge(difficulty);
     if (!auto) continue;
 
@@ -100,7 +100,7 @@ function drawChallengeForDuel(
         maxJumps: auto.maxJumps,
       };
     }
-    if (!alreadyUsed && attempt >= 5) {
+    if (!alreadyUsed && attempt >= 1) {
       return {
         startWord: auto.startWord,
         targetWord: auto.targetWord,
@@ -140,74 +140,101 @@ export class PrismaDuelStore {
   async startDuel(input: StartDuelInput): Promise<PublicDuelMatch> {
     const durationSeconds = input.roundDurationSeconds ?? DUEL_ROUND_DURATION_SECONDS;
 
-    const duelId = await this.prisma.$transaction(async (tx) => {
-      const lockedRooms = await tx.$queryRaw<
-        Array<{
-          id: string;
-          code: string;
-          hostPlayerId: string;
-          status: string;
-          difficulty: string;
-          duelMode: string;
-          duelTargetScore: number;
-        }>
-      >`SELECT "id", "code", "hostPlayerId", "status", "difficulty", "duelMode", "duelTargetScore" FROM "Room" WHERE "code" = ${input.roomCode} FOR UPDATE`;
-
-      if (lockedRooms.length === 0) {
-        throw new DuelDomainError('ROOM_NOT_FOUND', 404, 'Sala não encontrada.');
-      }
-
-      const room = lockedRooms[0];
-      if (room.hostPlayerId !== input.hostPlayerId) {
-        throw new DuelDomainError(
-          'FORBIDDEN_HOST_ONLY',
-          403,
-          'Apenas o anfitrião pode iniciar o duelo.'
-        );
-      }
-      if (room.status !== 'waiting' && room.status !== 'starting') {
-        throw new DuelDomainError(
-          'ROOM_INVALID_STATE',
-          409,
-          'A sala não está pronta para iniciar um novo duelo.'
-        );
-      }
-
-      const activeDuel = await tx.duelMatch.findFirst({
-        where: { roomId: room.id, status: 'in_progress' },
-        select: { id: true },
-      });
-      if (activeDuel) {
-        throw new DuelDomainError(
-          'DUEL_IN_PROGRESS',
-          409,
-          'Já existe um duelo em andamento nesta sala.'
-        );
-      }
-
-      const activePlayers = await tx.roomPlayer.findMany({
-        where: { roomId: room.id, status: { not: 'left' } },
-        orderBy: { joinedAt: 'asc' },
-      });
-
-      if (activePlayers.length < 2) {
-        throw new DuelDomainError(
-          'NOT_ENOUGH_PLAYERS',
-          400,
-          'São necessários pelo menos 2 jogadores na sala para iniciar o duelo.'
-        );
-      }
-
-      const mode: DuelTargetMode = isValidDuelTargetMode(room.duelMode)
-        ? room.duelMode
-        : 'classic';
-      const targetScore = DUEL_TARGET_MODES[mode].targetScore;
-      const drawn = drawChallengeForDuel(
-        input.generator,
-        input.graph,
-        room.difficulty as DifficultyId,
-        []
+    const preRoom = await this.prisma.room.findUnique({
+      where: { code: input.roomCode },
+      select: { id: true, hostPlayerId: true, status: true, difficulty: true },
+    });
+    if (!preRoom) {
+      throw new DuelDomainError('ROOM_NOT_FOUND', 404, 'Sala não encontrada.');
+    }
+    if (preRoom.hostPlayerId !== input.hostPlayerId) {
+      throw new DuelDomainError(
+        'FORBIDDEN_HOST_ONLY',
+        403,
+        'Apenas o anfitrião pode iniciar o duelo.'
       );
+    }
+
+    // Gera desafio fora da transação para evitar timeout de lock/transação no PostgreSQL
+    const preDrawn = drawChallengeForDuel(
+      input.generator,
+      input.graph,
+      preRoom.difficulty as DifficultyId,
+      []
+    );
+
+    const duelId = await this.prisma.$transaction(
+      async (tx) => {
+        const lockedRooms = await tx.$queryRaw<
+          Array<{
+            id: string;
+            code: string;
+            hostPlayerId: string;
+            status: string;
+            difficulty: string;
+            duelMode: string;
+            duelTargetScore: number;
+          }>
+        >`SELECT "id", "code", "hostPlayerId", "status", "difficulty", "duelMode", "duelTargetScore" FROM "Room" WHERE "code" = ${input.roomCode} FOR UPDATE`;
+
+        if (lockedRooms.length === 0) {
+          throw new DuelDomainError('ROOM_NOT_FOUND', 404, 'Sala não encontrada.');
+        }
+
+        const room = lockedRooms[0];
+        if (room.hostPlayerId !== input.hostPlayerId) {
+          throw new DuelDomainError(
+            'FORBIDDEN_HOST_ONLY',
+            403,
+            'Apenas o anfitrião pode iniciar o duelo.'
+          );
+        }
+        if (room.status !== 'waiting' && room.status !== 'starting') {
+          throw new DuelDomainError(
+            'ROOM_INVALID_STATE',
+            409,
+            'A sala não está pronta para iniciar um novo duelo.'
+          );
+        }
+
+        const activeDuel = await tx.duelMatch.findFirst({
+          where: { roomId: room.id, status: 'in_progress' },
+          select: { id: true },
+        });
+        if (activeDuel) {
+          throw new DuelDomainError(
+            'DUEL_IN_PROGRESS',
+            409,
+            'Já existe um duelo em andamento nesta sala.'
+          );
+        }
+
+        const activePlayers = await tx.roomPlayer.findMany({
+          where: { roomId: room.id, status: { not: 'left' } },
+          orderBy: { joinedAt: 'asc' },
+        });
+
+        if (activePlayers.length < 2) {
+          throw new DuelDomainError(
+            'NOT_ENOUGH_PLAYERS',
+            400,
+            'São necessários pelo menos 2 jogadores na sala para iniciar o duelo.'
+          );
+        }
+
+        const mode: DuelTargetMode = isValidDuelTargetMode(room.duelMode)
+          ? room.duelMode
+          : 'classic';
+        const targetScore = DUEL_TARGET_MODES[mode].targetScore;
+        const drawn =
+          room.difficulty === preRoom.difficulty
+            ? preDrawn
+            : drawChallengeForDuel(
+                input.generator,
+                input.graph,
+                room.difficulty as DifficultyId,
+                []
+              );
 
       const now = new Date();
       const endsAt = new Date(now.getTime() + durationSeconds * 1000);
@@ -263,7 +290,9 @@ export class PrismaDuelStore {
       });
 
       return duel.id;
-    });
+      },
+      { timeout: 15000 }
+    );
 
     const loaded = await this.getDuelForPlayer(duelId, input.hostPlayerId);
     if (!loaded) {
@@ -704,64 +733,84 @@ export class PrismaDuelStore {
   }): Promise<{ duelId: string; roundId: string; endsAt: Date } | null> {
     const durationSeconds = params.roundDurationSeconds ?? DUEL_ROUND_DURATION_SECONDS;
 
-    return this.prisma.$transaction(async (tx) => {
-      const lockedDuels = await tx.$queryRaw<
-        Array<{
-          id: string;
-          roomId: string;
-          difficulty: string;
-          status: string;
-          currentRoundNumber: number;
-        }>
-      >`SELECT "id", "roomId", "difficulty", "status", "currentRoundNumber" FROM "DuelMatch" WHERE "id" = ${params.duelId} FOR UPDATE`;
+    const preDuel = await this.prisma.duelMatch.findUnique({
+      where: { id: params.duelId },
+      select: {
+        id: true,
+        difficulty: true,
+        status: true,
+        rounds: {
+          orderBy: { roundNumber: 'asc' },
+          select: { startWord: true, targetWord: true },
+        },
+      },
+    });
+    if (!preDuel || preDuel.status !== 'in_progress') {
+      return null;
+    }
 
-      if (lockedDuels.length === 0 || lockedDuels[0].status !== 'in_progress') {
-        return null;
-      }
-      const duel = lockedDuels[0];
+    // Gera próximo desafio fora da transação para evitar timeout no PostgreSQL
+    const preDrawn = drawChallengeForDuel(
+      params.generator,
+      params.graph,
+      preDuel.difficulty as DifficultyId,
+      preDuel.rounds.map((r) => ({ startWord: r.startWord, targetWord: r.targetWord }))
+    );
 
-      const existingActive = await tx.duelRound.findFirst({
-        where: { duelId: duel.id, status: 'active' },
-        select: { id: true },
-      });
-      if (existingActive) {
-        return null;
-      }
+    return this.prisma.$transaction(
+      async (tx) => {
+        const lockedDuels = await tx.$queryRaw<
+          Array<{
+            id: string;
+            roomId: string;
+            difficulty: string;
+            status: string;
+            currentRoundNumber: number;
+          }>
+        >`SELECT "id", "roomId", "difficulty", "status", "currentRoundNumber" FROM "DuelMatch" WHERE "id" = ${params.duelId} FOR UPDATE`;
 
-      const previousRounds = await tx.duelRound.findMany({
-        where: { duelId: duel.id },
-        orderBy: { roundNumber: 'asc' },
-        select: { roundNumber: true, startWord: true, targetWord: true },
-      });
+        if (lockedDuels.length === 0 || lockedDuels[0].status !== 'in_progress') {
+          return null;
+        }
+        const duel = lockedDuels[0];
 
-      const activePlayers = await tx.roomPlayer.findMany({
-        where: { roomId: duel.roomId, status: { not: 'left' } },
-        orderBy: { joinedAt: 'asc' },
-      });
-      if (activePlayers.length < 2) {
-        return null;
-      }
+        const existingActive = await tx.duelRound.findFirst({
+          where: { duelId: duel.id, status: 'active' },
+          select: { id: true },
+        });
+        if (existingActive) {
+          return null;
+        }
 
-      await tx.duelPlayerScore.createMany({
-        data: activePlayers.map((p) => ({
-          duelId: duel.id,
-          playerId: p.playerId,
-          totalScore: 0,
-        })),
-        skipDuplicates: true,
-      });
+        const previousRounds = await tx.duelRound.findMany({
+          where: { duelId: duel.id },
+          orderBy: { roundNumber: 'asc' },
+          select: { roundNumber: true },
+        });
 
-      const nextRoundNumber =
-        (previousRounds.length > 0
-          ? previousRounds[previousRounds.length - 1].roundNumber
-          : duel.currentRoundNumber) + 1;
+        const activePlayers = await tx.roomPlayer.findMany({
+          where: { roomId: duel.roomId, status: { not: 'left' } },
+          orderBy: { joinedAt: 'asc' },
+        });
+        if (activePlayers.length < 2) {
+          return null;
+        }
 
-      const drawn = drawChallengeForDuel(
-        params.generator,
-        params.graph,
-        duel.difficulty as DifficultyId,
-        previousRounds.map((r) => ({ startWord: r.startWord, targetWord: r.targetWord }))
-      );
+        await tx.duelPlayerScore.createMany({
+          data: activePlayers.map((p) => ({
+            duelId: duel.id,
+            playerId: p.playerId,
+            totalScore: 0,
+          })),
+          skipDuplicates: true,
+        });
+
+        const nextRoundNumber =
+          (previousRounds.length > 0
+            ? previousRounds[previousRounds.length - 1].roundNumber
+            : duel.currentRoundNumber) + 1;
+
+        const drawn = preDrawn;
 
       const now = new Date();
       const endsAt = new Date(now.getTime() + durationSeconds * 1000);
@@ -799,7 +848,9 @@ export class PrismaDuelStore {
       });
 
       return { duelId: duel.id, roundId: createdRound.id, endsAt };
-    });
+      },
+      { timeout: 15000 }
+    );
   }
 
   async getDuelForPlayer(
