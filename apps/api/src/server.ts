@@ -5,6 +5,13 @@ import { buildApp } from './app.js';
 import { loadWordGraphFromConsolidated } from './modules/challenges/lexicalLoader.js';
 import { InMemoryGameStore, type GameStore } from './modules/game/gameStore.js';
 import { PrismaGameStore } from './modules/game/prismaGameStore.js';
+import { InMemoryPlayerStore, PrismaPlayerStore } from './modules/players/playerStore.js';
+import { InMemoryRoomStore, PrismaRoomStore } from './modules/rooms/roomStore.js';
+import {
+  InMemoryMultiplayerStore,
+  PrismaMultiplayerStore,
+} from './modules/multiplayer/multiplayerStore.js';
+import { MultiplayerSseHub } from './modules/multiplayer/multiplayerSseHub.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,10 +77,29 @@ if (!process.env.DATABASE_URL) {
 }
 
 const { graph, metrics } = loadWordGraphFromConsolidated(rootDir);
+const activePrisma = gameStore instanceof PrismaGameStore ? prisma : null;
+const playerStore = activePrisma ? new PrismaPlayerStore(activePrisma) : new InMemoryPlayerStore();
+const roomStore = activePrisma
+  ? new PrismaRoomStore(activePrisma)
+  : new InMemoryRoomStore(async () => null);
+const multiplayerStore = activePrisma
+  ? new PrismaMultiplayerStore(activePrisma)
+  : new InMemoryMultiplayerStore(async (code) => roomStore.getRoomByCode(code));
+const multiplayerSseHub = new MultiplayerSseHub();
+
+const recoveredTimers = await multiplayerSseHub.recoverActiveTimers(multiplayerStore);
+if (recoveredTimers > 0) {
+  console.log(`Timers de turno recuperados após reinicialização: ${recoveredTimers}`);
+}
+
 const app = await buildApp({
   graph,
   gameStore,
-  prisma: gameStore instanceof PrismaGameStore ? prisma : null,
+  playerStore,
+  roomStore,
+  multiplayerStore,
+  multiplayerSseHub,
+  prisma: activePrisma,
   corsOrigin,
   logger: true,
 });

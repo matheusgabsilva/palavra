@@ -15,5 +15,6 @@ backups/
 *.tsbuildinfo
 apps/api/prisma/dev.db
 dictionary/source/**/*.txt
+!dictionary/source/frequency-words/pt_br_50k.txt
 dictionary/processed/*.jsonl
 

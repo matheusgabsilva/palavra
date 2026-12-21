@@ -5,11 +5,31 @@ import {
   ChallengeGenerator,
   DIFFICULTIES,
   DIFFICULTY_LIST,
-  findShortestPath,
   WordGraph,
   type DifficultyId,
 } from '@chegar/game-engine';
 import { InMemoryGameStore, type GameStore } from './modules/game/gameStore.js';
+import {
+  InMemoryPlayerStore,
+  PrismaPlayerStore,
+  type PlayerStore,
+} from './modules/players/playerStore.js';
+import { registerPlayerRoutes } from './modules/players/playerRoutes.js';
+import {
+  InMemoryRoomStore,
+  PrismaRoomStore,
+  type RoomStore,
+} from './modules/rooms/roomStore.js';
+import { RoomSseHub } from './modules/rooms/roomSseHub.js';
+import { registerRoomRoutes } from './modules/rooms/roomRoutes.js';
+import {
+  InMemoryMultiplayerStore,
+  PrismaMultiplayerStore,
+  type MultiplayerStore,
+} from './modules/multiplayer/multiplayerStore.js';
+import { MultiplayerSseHub } from './modules/multiplayer/multiplayerSseHub.js';
+import { registerMultiplayerRoutes } from './modules/multiplayer/multiplayerRoutes.js';
+import { extractPlayerToken } from './modules/players/playerAuth.js';
 import { loadAiConfig, type AiConfig } from './modules/ai/config.js';
 import { GeminiAiProvider, type AiProvider } from './modules/ai/provider.js';
 import { AiCurationService } from './modules/ai/curationService.js';
@@ -19,6 +39,11 @@ import { registerAiAdminRoutes } from './modules/ai/adminRoutes.js';
 export interface BuildAppOptions {
   graph: WordGraph;
   gameStore?: GameStore;
+  playerStore?: PlayerStore;
+  roomStore?: RoomStore;
+  roomSseHub?: RoomSseHub;
+  multiplayerStore?: MultiplayerStore;
+  multiplayerSseHub?: MultiplayerSseHub;
   prisma?: PrismaClient | null;
   aiConfig?: AiConfig;
   aiProvider?: AiProvider;
@@ -47,6 +72,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             'req.headers.authorization',
             'req.headers.cookie',
             'req.headers["x-admin-key"]',
+            'req.headers["x-player-token"]',
           ],
         }
       : false,
@@ -76,7 +102,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   // Rate limiting leve por IP (janela de 60s)
   const rateLimitWindowMs = 60_000;
-  const defaultLimit = options.rateLimitMax ?? 120;
+  const defaultLimit = options.rateLimitMax ?? Number(process.env.RATE_LIMIT_MAX ?? 240);
   const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
   app.addHook('onRequest', async (request, reply) => {
@@ -87,9 +113,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       url === '/api/v1/admin/auth/login' ||
       url === '/api/v1/admin/ai/curate-words' ||
       url === '/api/v1/admin/ai/evaluate-challenge';
+    const isPlayerRegister = url === '/api/v1/players/register';
+    const isRoomCreate = url === '/api/v1/rooms' && request.method === 'POST';
 
-    const limit = isSensitiveAdmin ? Math.min(defaultLimit, 20) : defaultLimit;
-    const key = `${request.ip}:${isSensitiveAdmin ? 'admin' : 'api'}`;
+    const limit = isSensitiveAdmin
+      ? Math.min(defaultLimit, 20)
+      : isPlayerRegister || isRoomCreate
+        ? Math.min(defaultLimit, 30)
+        : defaultLimit;
+    const bucketScope = isSensitiveAdmin
+      ? 'admin'
+      : isPlayerRegister
+        ? 'player_register'
+        : isRoomCreate
+          ? 'room_create'
+          : 'api';
+    const key = `${request.ip}:${bucketScope}`;
     const now = Date.now();
     const bucket = rateBuckets.get(key);
 
@@ -109,6 +148,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   const generator = new ChallengeGenerator(options.graph, 500);
   const gameStore: GameStore = options.gameStore ?? new InMemoryGameStore();
+  const playerStore: PlayerStore =
+    options.playerStore ??
+    (options.prisma ? new PrismaPlayerStore(options.prisma) : new InMemoryPlayerStore());
+  const roomStore: RoomStore =
+    options.roomStore ??
+    (options.prisma
+      ? new PrismaRoomStore(options.prisma)
+      : new InMemoryRoomStore(async () => null));
+  const roomSseHub = options.roomSseHub ?? new RoomSseHub();
+  const multiplayerStore: MultiplayerStore =
+    options.multiplayerStore ??
+    (options.prisma
+      ? new PrismaMultiplayerStore(options.prisma)
+      : new InMemoryMultiplayerStore(async (code) => roomStore.getRoomByCode(code)));
+  const multiplayerSseHub = options.multiplayerSseHub ?? new MultiplayerSseHub();
+
+  app.addHook('onClose', async () => {
+    roomSseHub.closeAll();
+    multiplayerSseHub.closeAll();
+  });
   const aiConfig = options.aiConfig ?? loadAiConfig();
   const aiProvider = options.aiProvider ?? new GeminiAiProvider(aiConfig);
   const curationService = new AiCurationService(
@@ -123,6 +182,46 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     curationService,
     adminDataService,
     graph: options.graph,
+  });
+
+  registerPlayerRoutes(app, playerStore);
+  registerRoomRoutes(app, {
+    playerStore,
+    roomStore,
+    sseHub: roomSseHub,
+    allowedOrigins,
+    onParticipantLeft: async (roomCode, playerId) => {
+      try {
+        const latestGame = await multiplayerStore.getLatestGameByRoomCode(roomCode, playerId);
+        if (latestGame && latestGame.status === 'active' && latestGame.currentTurnPlayerId === playerId) {
+          const updated = await multiplayerStore.advanceTurnOnTimeout(
+            latestGame.id,
+            playerId,
+            latestGame.turnVersion
+          );
+          if (updated) {
+            multiplayerSseHub.clearTurnTimer(updated.id);
+            multiplayerSseHub.broadcast(updated.id, 'turn_changed', {
+              reason: 'player_left',
+              game: updated,
+            });
+          }
+        }
+      } catch {
+        // Ignora se não houver partida ativa para o participante
+      }
+    },
+  });
+
+  registerMultiplayerRoutes(app, {
+    playerStore,
+    roomStore,
+    roomSseHub,
+    multiplayerStore,
+    multiplayerSseHub,
+    generator,
+    graph: options.graph,
+    allowedOrigins,
   });
 
   app.get('/health', async (_request, reply) => {
@@ -221,6 +320,75 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.post<{
     Body: { difficulty?: string; startWord?: string; targetWord?: string };
+  }>('/api/v1/challenges/validate-custom', async (request, reply) => {
+    const { difficulty, startWord = '', targetWord = '' } = request.body ?? {};
+    if (!isValidDifficulty(difficulty)) {
+      return reply.status(400).send({
+        valid: false,
+        code: 'INVALID_DIFFICULTY',
+        message: 'Dificuldade inválida.',
+      });
+    }
+
+    const result = generator.validateCustomChallenge(startWord, targetWord, difficulty);
+    if (!result.valid) {
+      return reply.status(422).send(result);
+    }
+
+    // Nunca revelar optimalDistance antes da conclusão da partida
+    return {
+      valid: true,
+      difficulty: result.difficulty,
+      wordLength: result.wordLength,
+      maxJumps: result.maxJumps,
+      startWord: result.startWord,
+      targetWord: result.targetWord,
+      startTier: result.startTier,
+      targetTier: result.targetTier,
+      qualityScore: result.qualityScore,
+      message: result.message,
+    };
+  });
+
+  app.post<{
+    Body: {
+      difficulty?: string;
+      previousStart?: string;
+      previousTarget?: string;
+      seed?: number;
+    };
+  }>('/api/v1/challenges/draw-auto', async (request, reply) => {
+    const { difficulty, previousStart, previousTarget, seed } = request.body ?? {};
+    if (!isValidDifficulty(difficulty)) {
+      return reply.status(400).send({
+        code: 'INVALID_DIFFICULTY',
+        message: 'Dificuldade inválida.',
+      });
+    }
+
+    const drawn = generator.drawAutoChallenge(difficulty, {
+      previousStart,
+      previousTarget,
+      seed,
+    });
+    if (!drawn) {
+      return reply.status(422).send({
+        code: 'NO_ELIGIBLE_TARGETS',
+        message: 'Não foi possível sortear um desafio automático para esta dificuldade.',
+      });
+    }
+
+    return {
+      difficulty: drawn.difficulty,
+      wordLength: drawn.wordLength,
+      maxJumps: drawn.maxJumps,
+      startWord: drawn.startWord,
+      targetWord: drawn.targetWord,
+    };
+  });
+
+  app.post<{
+    Body: { difficulty?: string; startWord?: string; targetWord?: string };
   }>('/api/v1/games', async (request, reply) => {
     const { difficulty, startWord = '', targetWord = '' } = request.body ?? {};
     if (!isValidDifficulty(difficulty)) {
@@ -230,28 +398,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       });
     }
 
-    const diffConfig = DIFFICULTIES[difficulty];
-    const startValidation = generator.validateStartWord(startWord, difficulty);
-    if (!startValidation.valid) {
-      return reply.status(422).send(startValidation);
-    }
-
-    const bfs = findShortestPath(options.graph, startWord, targetWord, {
-      maxDepth: diffConfig.maxJumps,
-    });
-
-    if (!bfs.found || bfs.distance <= 0 || bfs.distance > diffConfig.maxJumps) {
+    const customValidation = generator.validateCustomChallenge(startWord, targetWord, difficulty);
+    if (!customValidation.valid) {
       return reply.status(422).send({
         code: 'INVALID_CHALLENGE_PAIR',
-        message: 'O par de palavras não forma um desafio válido para esta dificuldade.',
+        reasonCode: customValidation.code,
+        field: customValidation.field,
+        message: customValidation.message,
       });
     }
 
     const game = await gameStore.create({
       difficulty,
-      startWord: startValidation.canonical,
-      targetWord: options.graph.getCanonical(targetWord) ?? targetWord.toLocaleUpperCase('pt-BR'),
-      optimalDistance: bfs.distance,
+      startWord: customValidation.startWord,
+      targetWord: customValidation.targetWord,
+      optimalDistance: customValidation.optimalDistance,
     });
 
     return reply.status(201).send({ game });
@@ -259,10 +420,33 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.get<{ Params: { id: string } }>('/api/v1/games/:id', async (request, reply) => {
     const game = await gameStore.get(request.params.id);
-    if (!game) {
-      return reply.status(404).send({ code: 'GAME_NOT_FOUND', message: 'Partida não encontrada.' });
+    if (game) {
+      return { game };
     }
-    return { game };
+
+    const token = extractPlayerToken(request);
+    if (token) {
+      const player = await playerStore.findByToken(token);
+      if (player) {
+        try {
+          const mpGame = await multiplayerStore.getGameById(request.params.id, player.id);
+          if (mpGame) {
+            return { game: mpGame };
+          }
+        } catch (err: unknown) {
+          const code = (err as { code?: string })?.code;
+          const httpStatus = (err as { httpStatus?: number })?.httpStatus;
+          if (code && httpStatus) {
+            return reply.status(httpStatus).send({
+              code,
+              message: err instanceof Error ? err.message : 'Acesso negado.',
+            });
+          }
+        }
+      }
+    }
+
+    return reply.status(404).send({ code: 'GAME_NOT_FOUND', message: 'Partida não encontrada.' });
   });
 
   app.post<{

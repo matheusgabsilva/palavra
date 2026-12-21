@@ -22,6 +22,19 @@ export interface DrawTargetResponse {
   targetWord: string;
 }
 
+export interface ValidateCustomChallengeResponse {
+  valid: boolean;
+  difficulty?: DifficultyId;
+  wordLength?: number;
+  maxJumps?: number;
+  startWord?: string;
+  targetWord?: string;
+  qualityScore?: number;
+  code?: string;
+  field?: 'startWord' | 'targetWord' | 'pair';
+  message: string;
+}
+
 export interface PublicGame {
   id: string;
   difficulty: DifficultyId;
@@ -72,6 +85,14 @@ export async function validateStartWordApi(
     startWord,
     difficulty,
   });
+}
+
+export async function validateCustomChallengeApi(params: {
+  difficulty: DifficultyId;
+  startWord: string;
+  targetWord: string;
+}): Promise<ValidateCustomChallengeResponse> {
+  return requestJson<ValidateCustomChallengeResponse>('/api/v1/challenges/validate-custom', params);
 }
 
 export async function drawTargetApi(params: {

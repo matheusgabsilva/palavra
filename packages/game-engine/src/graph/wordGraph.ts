@@ -1,4 +1,4 @@
-import type { DictionaryEntryInput } from '../types.js';
+import type { DictionaryEntryInput, LexicalFamiliarityTier } from '../types.js';
 
 /**
  * Normaliza uma palavra para comparação determinística:
@@ -46,6 +46,8 @@ export class WordGraph {
   private readonly approvedByLength = new Map<number, Map<string, string>>();
   private readonly bucketsByLength = new Map<number, Map<string, string[]>>();
   private readonly blockedWords = new Set<string>();
+  private readonly familiarityByNormalized = new Map<string, LexicalFamiliarityTier>();
+  private readonly frequencyRankByNormalized = new Map<string, number>();
   private totalApprovedCount = 0;
 
   constructor(entries: DictionaryEntryInput[] = []) {
@@ -75,12 +77,30 @@ export class WordGraph {
 
       // Evita duplicar buckets se a forma normalizada já foi registrada
       if (wordMap.has(normalized)) {
+        // Se uma variante acentuada posterior tiver familiaridade melhor ou ranking menor, preserva o melhor sinal
+        if (entry.familiarityTier && !this.familiarityByNormalized.has(normalized)) {
+          this.familiarityByNormalized.set(normalized, entry.familiarityTier);
+        }
+        if (
+          typeof entry.frequencyRank === 'number' &&
+          (!this.frequencyRankByNormalized.has(normalized) ||
+            entry.frequencyRank < this.frequencyRankByNormalized.get(normalized)!)
+        ) {
+          this.frequencyRankByNormalized.set(normalized, entry.frequencyRank);
+        }
         continue;
       }
 
       const canonical = entry.canonical.trim().toLocaleUpperCase('pt-BR');
       wordMap.set(normalized, canonical);
       this.totalApprovedCount++;
+
+      if (entry.familiarityTier) {
+        this.familiarityByNormalized.set(normalized, entry.familiarityTier);
+      }
+      if (typeof entry.frequencyRank === 'number') {
+        this.frequencyRankByNormalized.set(normalized, entry.frequencyRank);
+      }
 
       let buckets = this.bucketsByLength.get(len);
       if (!buckets) {
@@ -102,6 +122,31 @@ export class WordGraph {
 
   get size(): number {
     return this.totalApprovedCount;
+  }
+
+  hasFamiliarityData(): boolean {
+    return this.familiarityByNormalized.size > 0;
+  }
+
+  getFamiliarity(word: string): LexicalFamiliarityTier | undefined {
+    return this.familiarityByNormalized.get(normalizeWord(word));
+  }
+
+  getFrequencyRank(word: string): number | undefined {
+    return this.frequencyRankByNormalized.get(normalizeWord(word));
+  }
+
+  getFamiliarityDistribution(): Record<LexicalFamiliarityTier, number> {
+    const counts: Record<LexicalFamiliarityTier, number> = {
+      common: 0,
+      familiar: 0,
+      uncommon: 0,
+      rare: 0,
+    };
+    for (const tier of this.familiarityByNormalized.values()) {
+      counts[tier]++;
+    }
+    return counts;
   }
 
   isBlocked(word: string): boolean {

@@ -31,6 +31,35 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
   },
 };
 
+export interface DifficultyBalanceProfile {
+  preferredMinDistance: number;
+  preferredMaxDistance: number;
+  minAlternativePaths: number;
+}
+
+export const DIFFICULTY_BALANCE: Record<DifficultyId, DifficultyBalanceProfile> = {
+  facil: {
+    preferredMinDistance: 2,
+    preferredMaxDistance: 4,
+    minAlternativePaths: 2,
+  },
+  medio: {
+    preferredMinDistance: 3,
+    preferredMaxDistance: 6,
+    minAlternativePaths: 2,
+  },
+  dificil: {
+    preferredMinDistance: 4,
+    preferredMaxDistance: 8,
+    minAlternativePaths: 1,
+  },
+  expert: {
+    preferredMinDistance: 4,
+    preferredMaxDistance: 10,
+    minAlternativePaths: 1,
+  },
+};
+
 export const DIFFICULTY_LIST: DifficultyConfig[] = [
   DIFFICULTIES.facil,
   DIFFICULTIES.medio,

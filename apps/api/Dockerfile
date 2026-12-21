@@ -35,6 +35,7 @@ COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY dictionary/processed ./dictionary/processed
 COPY dictionary/config ./dictionary/config
+COPY dictionary/source/frequency-words ./dictionary/source/frequency-words
 
 RUN chown -R node:node /app
 USER node

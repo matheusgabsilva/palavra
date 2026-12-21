@@ -15,9 +15,10 @@ model Word {
   primarySource String
   sources       String[]
   sourceVersion String?
-  grammatical   String?
-  frequency     Int?
-  status        String   @default("approved") // approved | pending | blocked
+  grammatical     String?
+  frequency       Int?
+  familiarityTier String?  // common | familiar | uncommon | rare
+  status          String   @default("approved") // approved | pending | blocked
   blockReason   String?
   isProperNoun  Boolean  @default(false)
   importedAt    DateTime @default(now())
@@ -133,4 +134,100 @@ model GameMove {
   createdAt DateTime @default(now())
 
   @@unique([gameId, stepOrder])
+}
+
+model Player {
+  id          String       @id @default(uuid())
+  tokenHash   String       @unique
+  nickname    String
+  avatarId    String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  lastSeenAt  DateTime     @default(now())
+  hostedRooms         Room[]            @relation("HostedRooms")
+  roomMembers         RoomPlayer[]
+  wonMultiplayerGames MultiplayerGame[] @relation("WonMultiplayerGames")
+  roomMoves           RoomMove[]
+
+  @@index([lastSeenAt])
+}
+
+model Room {
+  id           String       @id @default(uuid())
+  code         String       @unique
+  hostPlayerId String
+  hostPlayer   Player       @relation("HostedRooms", fields: [hostPlayerId], references: [id])
+  status       String       @default("waiting") // waiting | starting | in_progress | finished | cancelled
+  visibility   String       @default("private") // public | private
+  difficulty   String       // facil | medio | dificil | expert
+  maxPlayers   Int          @default(4)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  expiresAt    DateTime
+  players      RoomPlayer[]
+  games        MultiplayerGame[]
+
+  @@index([status, visibility, createdAt])
+  @@index([hostPlayerId])
+}
+
+model RoomPlayer {
+  id         String   @id @default(uuid())
+  roomId     String
+  room       Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  playerId   String
+  player     Player   @relation(fields: [playerId], references: [id])
+  role       String   @default("player") // host | player
+  status     String   @default("connected") // connected | disconnected | left
+  joinedAt   DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@unique([roomId, playerId])
+  @@index([roomId, status])
+  @@index([playerId])
+}
+
+model MultiplayerGame {
+  id                  String     @id @default(uuid())
+  roomId              String
+  room                Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  difficulty          String
+  startWord           String
+  targetWord          String
+  optimalDistance     Int?
+  maxJumps            Int
+  status              String     @default("active") // active | paused | finished
+  result              String?    // won | no_winner
+  turnOrder           String[]
+  currentTurnIndex    Int        @default(0)
+  currentTurnPlayerId String
+  turnVersion         Int        @default(1)
+  totalMoves          Int        @default(0)
+  winnerPlayerId      String?
+  winnerPlayer        Player?    @relation("WonMultiplayerGames", fields: [winnerPlayerId], references: [id])
+  turnStartedAt       DateTime   @default(now())
+  startedAt           DateTime   @default(now())
+  finishedAt          DateTime?
+  updatedAt           DateTime   @updatedAt
+  moves               RoomMove[]
+
+  @@index([roomId, status])
+  @@index([status])
+}
+
+model RoomMove {
+  id             Int             @id @default(autoincrement())
+  gameId         String
+  game           MultiplayerGame @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  playerId       String
+  player         Player          @relation(fields: [playerId], references: [id])
+  word           String
+  normalizedWord String
+  moveNumber     Int
+  turnVersion    Int
+  createdAt      DateTime        @default(now())
+
+  @@unique([gameId, turnVersion])
+  @@unique([gameId, moveNumber])
+  @@index([gameId, moveNumber])
 }

@@ -17,9 +17,9 @@ export const WordTiles: React.FC<WordTilesProps> = ({
   const prevLetters = previousWord ? previousWord.toUpperCase().split('') : [];
 
   const sizeClasses = {
-    sm: 'h-9 w-9 text-base rounded-lg',
-    md: 'h-11 w-11 sm:h-12 sm:w-12 text-lg sm:text-xl rounded-xl',
-    lg: 'h-12 w-12 sm:h-14 sm:w-14 text-xl sm:text-2xl rounded-xl',
+    sm: 'h-8 w-8 sm:h-9 sm:w-9 text-sm sm:text-base rounded-lg',
+    md: 'h-10 w-10 sm:h-11 sm:w-11 text-base sm:text-lg rounded-xl',
+    lg: 'h-11 w-11 sm:h-13 sm:w-13 text-lg sm:text-xl rounded-xl',
   }[size];
 
   return (

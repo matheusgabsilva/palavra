@@ -7,7 +7,7 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "tsc && node --test tests/engine.test.ts tests/challenges.test.ts tests/performance.test.ts"
+    "test": "tsc && node --test tests/engine.test.ts tests/challenges.test.ts tests/performance.test.ts tests/lexicalQuality.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.8.2"

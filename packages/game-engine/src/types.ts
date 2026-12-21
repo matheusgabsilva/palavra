@@ -8,10 +8,14 @@ export interface DifficultyConfig {
   description: string;
 }
 
+export type LexicalFamiliarityTier = 'common' | 'familiar' | 'uncommon' | 'rare';
+
 export interface DictionaryEntryInput {
   canonical: string;
   normalized?: string;
   status?: 'approved' | 'pending' | 'blocked';
+  familiarityTier?: LexicalFamiliarityTier;
+  frequencyRank?: number | null;
 }
 
 export type MoveErrorCode =
