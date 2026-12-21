@@ -29,6 +29,9 @@ import {
 } from './modules/multiplayer/multiplayerStore.js';
 import { MultiplayerSseHub } from './modules/multiplayer/multiplayerSseHub.js';
 import { registerMultiplayerRoutes } from './modules/multiplayer/multiplayerRoutes.js';
+import { PrismaDuelStore } from './modules/duel/duelStore.js';
+import { DuelSseHub } from './modules/duel/duelSseHub.js';
+import { registerDuelRoutes } from './modules/duel/duelRoutes.js';
 import { extractPlayerToken } from './modules/players/playerAuth.js';
 import { loadAiConfig, type AiConfig } from './modules/ai/config.js';
 import { GeminiAiProvider, type AiProvider } from './modules/ai/provider.js';
@@ -43,6 +46,9 @@ export interface BuildAppOptions {
   roomStore?: RoomStore;
   roomSseHub?: RoomSseHub;
   multiplayerStore?: MultiplayerStore;
+  duelStore?: PrismaDuelStore | null;
+  duelSseHub?: DuelSseHub;
+  duelRoundDurationSeconds?: number;
   multiplayerSseHub?: MultiplayerSseHub;
   prisma?: PrismaClient | null;
   aiConfig?: AiConfig;
@@ -163,10 +169,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       ? new PrismaMultiplayerStore(options.prisma)
       : new InMemoryMultiplayerStore(async (code) => roomStore.getRoomByCode(code)));
   const multiplayerSseHub = options.multiplayerSseHub ?? new MultiplayerSseHub();
+  const duelStore =
+    options.duelStore !== undefined
+      ? options.duelStore
+      : options.prisma
+        ? new PrismaDuelStore(options.prisma)
+        : null;
+  const duelSseHub = options.duelSseHub ?? new DuelSseHub(undefined, options.duelRoundDurationSeconds);
 
   app.addHook('onClose', async () => {
     roomSseHub.closeAll();
     multiplayerSseHub.closeAll();
+    duelSseHub.closeAll();
   });
   const aiConfig = options.aiConfig ?? loadAiConfig();
   const aiProvider = options.aiProvider ?? new GeminiAiProvider(aiConfig);
@@ -222,6 +236,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     generator,
     graph: options.graph,
     allowedOrigins,
+  });
+
+  registerDuelRoutes(app, {
+    playerStore,
+    roomStore,
+    roomSseHub,
+    duelStore,
+    duelSseHub,
+    generator,
+    graph: options.graph,
+    allowedOrigins,
+    roundDurationSeconds: options.duelRoundDurationSeconds,
   });
 
   app.get('/health', async (_request, reply) => {

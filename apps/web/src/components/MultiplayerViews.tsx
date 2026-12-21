@@ -20,16 +20,15 @@ import { RoomQrCode } from './RoomQrCode';
 import {
   buildRoomInviteUrl,
   createRoomApi,
+  DUEL_TARGET_MODES,
+  DUEL_TARGET_MODE_LIST,
   joinRoomApi,
   leaveRoomApi,
-  SERIES_FORMAT_META,
   updateRoomApi,
+  type DuelTargetMode,
   type PublicRoom,
   type RoomVisibility,
-  type SeriesFormat,
 } from '../services/roomApi';
-
-const SERIES_FORMATS: SeriesFormat[] = ['best_of_3', 'best_of_5', 'best_of_7'];
 
 export const CreateRoomView: React.FC<{
   onBack: () => void;
@@ -37,8 +36,8 @@ export const CreateRoomView: React.FC<{
 }> = ({ onBack, onCreated }) => {
   const [visibility, setVisibility] = useState<RoomVisibility>('private');
   const [difficulty, setDifficulty] = useState<DifficultyId>('facil');
-  const [seriesFormat, setSeriesFormat] = useState<SeriesFormat>('best_of_3');
-  const [maxPlayers, setMaxPlayers] = useState<number>(4);
+  const [duelMode, setDuelMode] = useState<DuelTargetMode>('classic');
+  const [maxPlayers, setMaxPlayers] = useState<number>(2);
   const [error, setError] = useState('');
   const [isCreating, setIsCreating] = useState(false);
 
@@ -47,7 +46,7 @@ export const CreateRoomView: React.FC<{
     setError('');
     setIsCreating(true);
     try {
-      const room = await createRoomApi({ visibility, difficulty, seriesFormat, maxPlayers });
+      const room = await createRoomApi({ visibility, difficulty, duelMode, maxPlayers });
       onCreated(room);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao criar sala.');
@@ -139,26 +138,25 @@ export const CreateRoomView: React.FC<{
           </div>
 
           <div>
-            <span className="block text-sm font-semibold">Formato da série</span>
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {SERIES_FORMATS.map((fmt) => {
-                const meta = SERIES_FORMAT_META[fmt];
-                const selected = seriesFormat === fmt;
+            <span className="block text-sm font-semibold">Modalidade e meta de pontuação</span>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {DUEL_TARGET_MODE_LIST.map((m) => {
+                const selected = duelMode === m.id;
                 return (
                   <button
-                    key={fmt}
+                    key={m.id}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => setSeriesFormat(fmt)}
+                    onClick={() => setDuelMode(m.id)}
                     className={`flex flex-col items-center rounded-xl border p-2.5 text-center transition ${
                       selected
                         ? 'border-cyan-500 bg-cyan-500/15 text-cyan-800 ring-1 ring-cyan-500/30 dark:text-cyan-200'
                         : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300'
                     }`}
                   >
-                    <span className="text-xs font-black sm:text-sm">{meta.label}</span>
+                    <span className="text-xs font-black sm:text-sm">{m.label}</span>
                     <span className="mt-0.5 text-[10px] font-semibold opacity-80">
-                      {meta.targetWins} vitórias
+                      {m.targetScore.toLocaleString('pt-BR')} pts
                     </span>
                   </button>
                 );
@@ -323,7 +321,7 @@ export const RoomLobbyView: React.FC<{
 
   const handleHostUpdate = async (patch: {
     difficulty?: DifficultyId;
-    seriesFormat?: SeriesFormat;
+    duelMode?: DuelTargetMode;
     maxPlayers?: number;
     action?: 'start_preparing' | 'cancel';
   }) => {
@@ -355,8 +353,7 @@ export const RoomLobbyView: React.FC<{
     }
   };
 
-  const allConnected = room.participants.every((p) => p.status === 'connected');
-  const canStartMultiplayer = isHost && room.participants.length >= 2 && allConnected && !isUpdating;
+  const canStartMultiplayer = isHost && room.participants.length >= 2 && !isUpdating;
 
   const handleStartMultiplayer = async () => {
     setActionError('');
@@ -393,8 +390,8 @@ export const RoomLobbyView: React.FC<{
               </span>
               <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2.5 py-1 text-xs font-bold text-indigo-800 ring-1 ring-indigo-500/30 dark:text-indigo-200">
                 <Trophy className="h-3 w-3" aria-hidden="true" />
-                {SERIES_FORMAT_META[room.seriesFormat]?.label ?? 'Melhor de 3'} •{' '}
-                {room.targetWins} vitórias
+                {DUEL_TARGET_MODES[room.duelMode]?.label ?? 'Clássica'} • Meta:{' '}
+                {room.duelTargetScore.toLocaleString('pt-BR')} pts
               </span>
               <span
                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
@@ -479,8 +476,7 @@ export const RoomLobbyView: React.FC<{
           <ul className="mt-2.5 space-y-2">
             {room.participants.map((p) => {
               const isMe = p.playerId === currentPlayerId;
-              const allConnected = room.participants.every((p) => p.status === 'connected');
-  const canStartMultiplayer = isHost && room.participants.length >= 2 && allConnected && !isUpdating;
+              const canStartMultiplayer = isHost && room.participants.length >= 2 && !isUpdating;
 
   const handleStartMultiplayer = async () => {
     setActionError('');
@@ -561,21 +557,21 @@ export const RoomLobbyView: React.FC<{
               </div>
 
               <div>
-                <label htmlFor="lobby-series-format-select" className="block text-xs font-semibold">
-                  Formato da série
+                <label htmlFor="lobby-duel-mode-select" className="block text-xs font-semibold">
+                  Modalidade e meta
                 </label>
                 <select
-                  id="lobby-series-format-select"
-                  value={room.seriesFormat}
+                  id="lobby-duel-mode-select"
+                  value={room.duelMode}
                   disabled={isUpdating}
                   onChange={(e) =>
-                    void handleHostUpdate({ seriesFormat: e.target.value as SeriesFormat })
+                    void handleHostUpdate({ duelMode: e.target.value as DuelTargetMode })
                   }
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:text-sm"
                 >
-                  {SERIES_FORMATS.map((fmt) => (
-                    <option key={fmt} value={fmt}>
-                      {SERIES_FORMAT_META[fmt].label} ({SERIES_FORMAT_META[fmt].targetWins} vitórias)
+                  {DUEL_TARGET_MODE_LIST.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} ({m.targetScore.toLocaleString('pt-BR')} pts)
                     </option>
                   ))}
                 </select>
@@ -645,7 +641,7 @@ export const RoomLobbyView: React.FC<{
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
                   >
                     <Play className="h-4 w-4" aria-hidden="true" />
-                    Iniciar partida
+                    Iniciar duelo
                   </button>
                 </>
               )}

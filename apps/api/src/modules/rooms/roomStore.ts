@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
-import type { DifficultyId } from '@chegar/game-engine';
+import {
+  DUEL_TARGET_MODES,
+  isValidDuelTargetMode,
+  type DifficultyId,
+  type DuelTargetMode,
+} from '@chegar/game-engine';
 import type { PlayerAvatarId } from '../players/playerAuth.js';
 import {
   generateRoomCode,
@@ -21,6 +26,7 @@ export interface CreateRoomInput {
   visibility: RoomVisibility;
   difficulty: DifficultyId;
   seriesFormat?: SeriesFormat;
+  duelMode?: DuelTargetMode;
   maxPlayers: number;
 }
 
@@ -41,6 +47,7 @@ export interface UpdateRoomInput {
   code: string;
   difficulty?: DifficultyId;
   seriesFormat?: SeriesFormat;
+  duelMode?: DuelTargetMode;
   maxPlayers?: number;
   action?: 'start_preparing' | 'cancel';
 }
@@ -66,6 +73,8 @@ function buildPublicRoom(params: {
   visibility: string;
   difficulty: string;
   seriesFormat?: string;
+  duelMode?: string;
+  duelTargetScore?: number;
   maxPlayers: number;
   createdAt: Date;
   updatedAt: Date;
@@ -97,6 +106,13 @@ function buildPublicRoom(params: {
     params.seriesFormat === 'best_of_5' || params.seriesFormat === 'best_of_7'
       ? params.seriesFormat
       : 'best_of_3';
+  const duelMode: DuelTargetMode = isValidDuelTargetMode(params.duelMode)
+    ? params.duelMode
+    : 'classic';
+  const duelTargetScore =
+    typeof params.duelTargetScore === 'number'
+      ? params.duelTargetScore
+      : DUEL_TARGET_MODES[duelMode].targetScore;
 
   return {
     id: params.id,
@@ -107,6 +123,8 @@ function buildPublicRoom(params: {
     difficulty: params.difficulty as DifficultyId,
     seriesFormat,
     targetWins: SERIES_FORMAT_TARGET_WINS[seriesFormat],
+    duelMode,
+    duelTargetScore,
     maxPlayers: params.maxPlayers,
     activePlayerCount,
     availableSlots: Math.max(0, params.maxPlayers - activePlayerCount),
@@ -128,6 +146,8 @@ export class InMemoryRoomStore implements RoomStore {
       visibility: RoomVisibility;
       difficulty: DifficultyId;
       seriesFormat: SeriesFormat;
+      duelMode: DuelTargetMode;
+      duelTargetScore: number;
       maxPlayers: number;
       createdAt: Date;
       updatedAt: Date;
@@ -177,6 +197,7 @@ export class InMemoryRoomStore implements RoomStore {
     }
 
     const now = new Date();
+    const duelMode: DuelTargetMode = input.duelMode ?? 'classic';
     const room = {
       id: crypto.randomUUID(),
       code,
@@ -185,6 +206,8 @@ export class InMemoryRoomStore implements RoomStore {
       visibility: input.visibility,
       difficulty: input.difficulty,
       seriesFormat: input.seriesFormat ?? 'best_of_3',
+      duelMode,
+      duelTargetScore: DUEL_TARGET_MODES[duelMode].targetScore,
       maxPlayers: input.maxPlayers,
       createdAt: now,
       updatedAt: now,
@@ -331,6 +354,10 @@ export class InMemoryRoomStore implements RoomStore {
 
     if (input.difficulty !== undefined) room.difficulty = input.difficulty;
     if (input.seriesFormat !== undefined) room.seriesFormat = input.seriesFormat;
+    if (input.duelMode !== undefined) {
+      room.duelMode = input.duelMode;
+      room.duelTargetScore = DUEL_TARGET_MODES[input.duelMode].targetScore;
+    }
     if (input.maxPlayers !== undefined) room.maxPlayers = input.maxPlayers;
     if (input.action === 'start_preparing') room.status = 'starting';
     if (input.action === 'cancel') room.status = 'cancelled';
@@ -374,6 +401,8 @@ export class PrismaRoomStore implements RoomStore {
               visibility: input.visibility,
               difficulty: input.difficulty,
               seriesFormat: input.seriesFormat ?? 'best_of_3',
+              duelMode: input.duelMode ?? 'classic',
+              duelTargetScore: DUEL_TARGET_MODES[input.duelMode ?? 'classic'].targetScore,
               maxPlayers: input.maxPlayers,
               expiresAt,
               players: {
@@ -629,6 +658,12 @@ export class PrismaRoomStore implements RoomStore {
         data: {
           ...(input.difficulty !== undefined ? { difficulty: input.difficulty } : {}),
           ...(input.seriesFormat !== undefined ? { seriesFormat: input.seriesFormat } : {}),
+          ...(input.duelMode !== undefined
+            ? {
+                duelMode: input.duelMode,
+                duelTargetScore: DUEL_TARGET_MODES[input.duelMode].targetScore,
+              }
+            : {}),
           ...(input.maxPlayers !== undefined ? { maxPlayers: input.maxPlayers } : {}),
           ...(input.action === 'start_preparing' ? { status: 'starting' } : {}),
           ...(input.action === 'cancel' ? { status: 'cancelled' } : {}),

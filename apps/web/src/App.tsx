@@ -34,6 +34,13 @@ import {
   RoomLobbyView,
 } from './components/MultiplayerViews';
 import { MultiplayerGameView } from './components/MultiplayerGameView';
+import { DuelGameView } from './components/DuelGameView';
+import {
+  getRoomDuelApi,
+  startDuelApi,
+  subscribeDuelEvents,
+  type PublicDuelMatch,
+} from './services/duelApi';
 import { AdminApp } from './admin/AdminApp';
 import {
   getMyProfileApi,
@@ -84,7 +91,8 @@ type Screen =
   | 'room_create'
   | 'room_join'
   | 'room_lobby'
-  | 'multiplayer_game';
+  | 'multiplayer_game'
+  | 'duel_game';
 type ChallengeMode = 'auto' | 'custom';
 
 function extractInviteCodeFromPath(): string | null {
@@ -107,6 +115,7 @@ export function App() {
   );
   const [activeRoom, setActiveRoom] = useState<PublicRoom | null>(null);
   const [activeMultiplayerGame, setActiveMultiplayerGame] = useState<PublicMultiplayerGame | null>(null);
+  const [activeDuel, setActiveDuel] = useState<PublicDuelMatch | null>(null);
   const [sseConnected, setSseConnected] = useState<boolean>(false);
   const [roomNotice, setRoomNotice] = useState<string>('');
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyConfig>(DIFFICULTY_LIST[0]);
@@ -220,11 +229,19 @@ export function App() {
         try {
           const room = await getRoomApi(code);
           if (room.status === 'in_progress') {
-            const mpGame = await getRoomMultiplayerGameApi(room.code);
-            setActiveRoom(room);
-            setActiveMultiplayerGame(mpGame);
-            setScreen('multiplayer_game');
-            return;
+            try {
+              const duel = await getRoomDuelApi(room.code);
+              setActiveRoom(room);
+              setActiveDuel(duel);
+              setScreen('duel_game');
+              return;
+            } catch {
+              const mpGame = await getRoomMultiplayerGameApi(room.code);
+              setActiveRoom(room);
+              setActiveMultiplayerGame(mpGame);
+              setScreen('multiplayer_game');
+              return;
+            }
           }
         } catch {
           // Segue para tela de entrada
@@ -235,7 +252,7 @@ export function App() {
 
   useEffect(() => {
     if (screen !== 'room_lobby' || !activeRoom || !playerProfile) {
-      if (screen !== 'multiplayer_game') setSseConnected(false);
+      if (screen !== 'multiplayer_game' && screen !== 'duel_game') setSseConnected(false);
       return;
     }
 
@@ -243,12 +260,19 @@ export function App() {
       onRoom: (updatedRoom) => {
         setActiveRoom(updatedRoom);
         if (updatedRoom.status === 'in_progress') {
-          void getRoomMultiplayerGameApi(updatedRoom.code)
-            .then((mpGame) => {
-              setActiveMultiplayerGame(mpGame);
-              setScreen('multiplayer_game');
+          void getRoomDuelApi(updatedRoom.code)
+            .then((duel) => {
+              setActiveDuel(duel);
+              setScreen('duel_game');
             })
-            .catch(() => {});
+            .catch(() => {
+              void getRoomMultiplayerGameApi(updatedRoom.code)
+                .then((mpGame) => {
+                  setActiveMultiplayerGame(mpGame);
+                  setScreen('multiplayer_game');
+                })
+                .catch(() => {});
+            });
         }
       },
       onCancelled: () => {
@@ -266,6 +290,30 @@ export function App() {
       unsubscribe();
     };
   }, [screen, activeRoom?.code, playerProfile?.id]);
+
+  useEffect(() => {
+    if (screen !== 'duel_game' || !activeDuel || !playerProfile) {
+      return;
+    }
+
+    const unsubscribe = subscribeDuelEvents(activeDuel.id, {
+      onDuel: (updatedDuel, eventName) => {
+        setActiveDuel(updatedDuel);
+        if (eventName === 'duel_finished') {
+          playVictorySound(soundEnabled);
+        } else if (eventName === 'duel_player_solved' || eventName === 'duel_round_started') {
+          playSuccessSound(soundEnabled);
+        }
+      },
+      onConnectionChange: (connected) => {
+        setSseConnected(connected);
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [screen, activeDuel?.id, playerProfile?.id, soundEnabled]);
 
   useEffect(() => {
     if (screen !== 'multiplayer_game' || !activeMultiplayerGame || !playerProfile) {
@@ -811,11 +859,36 @@ export function App() {
             sseConnected={sseConnected}
             onRoomUpdated={setActiveRoom}
             onStartGame={async () => {
-              const game = await startMultiplayerGameApi(activeRoom.code);
-              setActiveMultiplayerGame(game);
-              setScreen('multiplayer_game');
+              const duel = await startDuelApi(activeRoom.code);
+              setActiveDuel(duel);
+              setScreen('duel_game');
             }}
             onLeftRoom={leaveRoomLobbyToHome}
+          />
+        )}
+
+        {screen === 'duel_game' && activeDuel && playerProfile && (
+          <DuelGameView
+            duel={activeDuel}
+            currentPlayerId={playerProfile.id}
+            sseConnected={sseConnected}
+            onDuelUpdated={setActiveDuel}
+            onRematch={async () => {
+              const nextDuel = await startDuelApi(activeDuel.roomCode);
+              setActiveDuel(nextDuel);
+            }}
+            onBackToLobby={async () => {
+              try {
+                const refreshed = await getRoomApi(activeDuel.roomCode);
+                setActiveRoom(refreshed);
+                setActiveDuel(null);
+                setScreen('room_lobby');
+              } catch {
+                leaveRoomLobbyToHome();
+              }
+            }}
+            onPlaySuccess={() => playSuccessSound(soundEnabled)}
+            onPlayError={() => playErrorSound(soundEnabled)}
           />
         )}
 

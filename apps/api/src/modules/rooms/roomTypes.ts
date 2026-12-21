@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
-import { DIFFICULTIES, type DifficultyId } from '@chegar/game-engine';
+import {
+  DIFFICULTIES,
+  DUEL_TARGET_MODES,
+  isValidDuelTargetMode,
+  type DifficultyId,
+  type DuelTargetMode,
+} from '@chegar/game-engine';
 import type { PlayerAvatarId } from '../players/playerAuth.js';
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -41,6 +47,8 @@ export interface PublicRoom {
   difficulty: DifficultyId;
   seriesFormat: SeriesFormat;
   targetWins: number;
+  duelMode: DuelTargetMode;
+  duelTargetScore: number;
   maxPlayers: number;
   activePlayerCount: number;
   availableSlots: number;
@@ -64,6 +72,7 @@ export type RoomErrorCode =
   | 'ROOM_NOT_WAITING'
   | 'CAPACITY_BELOW_ACTIVE'
   | 'INVALID_SERIES_FORMAT'
+  | 'INVALID_DUEL_MODE'
   | 'CODE_GENERATION_FAILED';
 
 export class RoomDomainError extends Error {
@@ -106,6 +115,8 @@ export function isValidDifficulty(value: unknown): value is DifficultyId {
 export function isValidSeriesFormat(value: unknown): value is SeriesFormat {
   return value === 'best_of_3' || value === 'best_of_5' || value === 'best_of_7';
 }
+
+export { isValidDuelTargetMode, DUEL_TARGET_MODES };
 
 export function isValidVisibility(value: unknown): value is RoomVisibility {
   return value === 'public' || value === 'private';

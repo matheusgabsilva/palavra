@@ -149,6 +149,10 @@ model Player {
   wonMultiplayerGames  MultiplayerGame[]    @relation("WonMultiplayerGames")
   wonMultiplayerSeries MultiplayerSeries[]  @relation("WonMultiplayerSeries")
   seriesScores         MultiplayerSeriesScore[]
+  wonDuels             DuelMatch[]          @relation("WonDuels")
+  duelScores           DuelPlayerScore[]
+  duelRoundStates      DuelRoundPlayerState[]
+  duelStats            PlayerDuelStats?
   roomMoves            RoomMove[]
 
   @@index([lastSeenAt])
@@ -161,15 +165,18 @@ model Room {
   hostPlayer   Player       @relation("HostedRooms", fields: [hostPlayerId], references: [id])
   status       String       @default("waiting") // waiting | starting | in_progress | finished | cancelled
   visibility   String       @default("private") // public | private
-  difficulty   String       // facil | medio | dificil | expert
-  seriesFormat String       @default("best_of_3") // best_of_3 | best_of_5 | best_of_7
-  maxPlayers   Int          @default(4)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
-  expiresAt    DateTime
-  players      RoomPlayer[]
-  series       MultiplayerSeries[]
-  games        MultiplayerGame[]
+  difficulty      String       // facil | medio | dificil | expert
+  seriesFormat    String       @default("best_of_3") // best_of_3 | best_of_5 | best_of_7
+  duelMode        String       @default("classic") // quick | classic | competitive | long
+  duelTargetScore Int          @default(2000) // 1000 | 2000 | 3000 | 5000
+  maxPlayers      Int          @default(4)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  expiresAt       DateTime
+  players         RoomPlayer[]
+  series          MultiplayerSeries[]
+  games           MultiplayerGame[]
+  duels           DuelMatch[]
 
   @@index([status, visibility, createdAt])
   @@index([hostPlayerId])
@@ -272,4 +279,102 @@ model RoomMove {
   @@unique([gameId, turnVersion])
   @@unique([gameId, moveNumber])
   @@index([gameId, moveNumber])
+}
+
+model DuelMatch {
+  id                 String            @id @default(uuid())
+  roomId             String
+  room               Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  difficulty         String
+  mode               String            @default("classic") // quick | classic | competitive | long
+  targetScore        Int               @default(2000)
+  status             String            @default("in_progress") // in_progress | finished | cancelled
+  winnerPlayerId     String?
+  winnerPlayer       Player?           @relation("WonDuels", fields: [winnerPlayerId], references: [id])
+  currentRoundNumber Int               @default(1)
+  startedAt          DateTime          @default(now())
+  finishedAt         DateTime?
+  updatedAt          DateTime          @updatedAt
+  scores             DuelPlayerScore[]
+  rounds             DuelRound[]
+
+  @@index([roomId, status])
+  @@index([roomId, startedAt])
+}
+
+model DuelPlayerScore {
+  id                   String    @id @default(uuid())
+  duelId               String
+  duel                 DuelMatch @relation(fields: [duelId], references: [id], onDelete: Cascade)
+  playerId             String
+  player               Player    @relation(fields: [playerId], references: [id])
+  totalScore           Int       @default(0)
+  roundsCompleted      Int       @default(0)
+  roundsWon            Int       @default(0)
+  bestRoundScore       Int       @default(0)
+  totalInvalidAttempts Int       @default(0)
+  totalSolveTimeMs     Int       @default(0)
+  fastestSolveMs       Int?
+  updatedAt            DateTime  @updatedAt
+
+  @@unique([duelId, playerId])
+  @@index([duelId, totalScore])
+}
+
+model DuelRound {
+  id              String                 @id @default(uuid())
+  duelId          String
+  duel            DuelMatch              @relation(fields: [duelId], references: [id], onDelete: Cascade)
+  roundNumber     Int
+  difficulty      String
+  startWord       String
+  targetWord      String
+  optimalDistance Int?
+  maxJumps        Int
+  status          String                 @default("active") // active | finished
+  durationSeconds Int                    @default(60)
+  startedAt       DateTime               @default(now())
+  endsAt          DateTime
+  finishedAt      DateTime?
+  playerStates    DuelRoundPlayerState[]
+
+  @@unique([duelId, roundNumber])
+  @@index([duelId, status])
+  @@index([status, endsAt])
+}
+
+model DuelRoundPlayerState {
+  id               String    @id @default(uuid())
+  roundId          String
+  round            DuelRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  playerId         String
+  player           Player    @relation(fields: [playerId], references: [id])
+  ladder           String[]
+  attemptNumber    Int       @default(1)
+  invalidAttempts  Int       @default(0)
+  validMoves       Int       @default(0)
+  status           String    @default("playing") // playing | solved | failed
+  earnedPoints     Int       @default(0)
+  remainingSeconds Int?
+  solveTimeMs      Int?
+  finishedAt       DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([roundId, playerId])
+  @@index([roundId, status])
+}
+
+model PlayerDuelStats {
+  playerId             String   @id
+  player               Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  matchesPlayed        Int      @default(0)
+  matchesWon           Int      @default(0)
+  totalScore           Int      @default(0)
+  challengesPlayed     Int      @default(0)
+  challengesSolved     Int      @default(0)
+  bestChallengeScore   Int      @default(0)
+  totalSolveTimeMs     Int      @default(0)
+  fastestSolveMs       Int?
+  totalInvalidAttempts Int      @default(0)
+  updatedAt            DateTime @updatedAt
 }

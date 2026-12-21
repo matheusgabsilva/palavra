@@ -12,6 +12,9 @@ import {
   PrismaMultiplayerStore,
 } from './modules/multiplayer/multiplayerStore.js';
 import { MultiplayerSseHub } from './modules/multiplayer/multiplayerSseHub.js';
+import { PrismaDuelStore } from './modules/duel/duelStore.js';
+import { DuelSseHub } from './modules/duel/duelSseHub.js';
+import { ChallengeGenerator } from '@chegar/game-engine';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -92,6 +95,21 @@ if (recoveredTimers > 0) {
   console.log(`Timers de turno recuperados após reinicialização: ${recoveredTimers}`);
 }
 
+const duelStore = activePrisma ? new PrismaDuelStore(activePrisma) : null;
+const duelSseHub = new DuelSseHub();
+if (duelStore) {
+  const duelGenerator = new ChallengeGenerator(graph);
+  const recoveredDuelTimers = await duelSseHub.recoverActiveTimers({
+    store: duelStore,
+    generator: duelGenerator,
+    graph,
+    roomStore,
+  });
+  if (recoveredDuelTimers > 0) {
+    console.log(`Timers de duelo recuperados após reinicialização: ${recoveredDuelTimers}`);
+  }
+}
+
 const app = await buildApp({
   graph,
   gameStore,
@@ -99,6 +117,8 @@ const app = await buildApp({
   roomStore,
   multiplayerStore,
   multiplayerSseHub,
+  duelStore,
+  duelSseHub,
   prisma: activePrisma,
   corsOrigin,
   logger: true,

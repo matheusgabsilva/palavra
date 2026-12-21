@@ -5,6 +5,7 @@ import type { RoomStore } from './roomStore.js';
 import type { RoomSseHub } from './roomSseHub.js';
 import {
   isValidDifficulty,
+  isValidDuelTargetMode,
   isValidMaxPlayers,
   isValidRoomCode,
   isValidSeriesFormat,
@@ -70,7 +71,13 @@ export function registerRoomRoutes(
   const { playerStore, roomStore, sseHub, allowedOrigins, onParticipantLeft } = deps;
 
   app.post<{
-    Body: { visibility?: unknown; difficulty?: unknown; seriesFormat?: unknown; maxPlayers?: unknown };
+    Body: {
+      visibility?: unknown;
+      difficulty?: unknown;
+      seriesFormat?: unknown;
+      duelMode?: unknown;
+      maxPlayers?: unknown;
+    };
   }>('/api/v1/rooms', async (request, reply) => {
     const player = await authenticatePlayer(request, reply, playerStore);
     if (!player) return;
@@ -79,6 +86,7 @@ export function registerRoomRoutes(
       visibility = 'private',
       difficulty = 'facil',
       seriesFormat = 'best_of_3',
+      duelMode = 'classic',
       maxPlayers = 4,
     } = request.body ?? {};
     if (!isValidVisibility(visibility)) {
@@ -99,6 +107,12 @@ export function registerRoomRoutes(
         message: 'Formato de série inválido. Use best_of_3, best_of_5 ou best_of_7.',
       });
     }
+    if (!isValidDuelTargetMode(duelMode)) {
+      return reply.status(400).send({
+        code: 'INVALID_DUEL_MODE',
+        message: 'Modalidade de duelo inválida. Use quick, classic, competitive ou long.',
+      });
+    }
     if (!isValidMaxPlayers(maxPlayers)) {
       return reply.status(400).send({
         code: 'INVALID_MAX_PLAYERS',
@@ -112,6 +126,7 @@ export function registerRoomRoutes(
         visibility,
         difficulty,
         seriesFormat,
+        duelMode,
         maxPlayers,
       });
       return reply.status(201).send({ room });
@@ -170,7 +185,13 @@ export function registerRoomRoutes(
 
   app.patch<{
     Params: { code: string };
-    Body: { difficulty?: unknown; seriesFormat?: unknown; maxPlayers?: unknown; action?: unknown };
+    Body: {
+      difficulty?: unknown;
+      seriesFormat?: unknown;
+      duelMode?: unknown;
+      maxPlayers?: unknown;
+      action?: unknown;
+    };
   }>('/api/v1/rooms/:code', async (request, reply) => {
     const player = await authenticatePlayer(request, reply, playerStore);
     if (!player) return;
@@ -183,7 +204,7 @@ export function registerRoomRoutes(
       });
     }
 
-    const { difficulty, seriesFormat, maxPlayers, action } = request.body ?? {};
+    const { difficulty, seriesFormat, duelMode, maxPlayers, action } = request.body ?? {};
     if (difficulty !== undefined && !isValidDifficulty(difficulty)) {
       return reply.status(400).send({
         code: 'INVALID_DIFFICULTY',
@@ -194,6 +215,12 @@ export function registerRoomRoutes(
       return reply.status(400).send({
         code: 'INVALID_SERIES_FORMAT',
         message: 'Formato de série inválido. Use best_of_3, best_of_5 ou best_of_7.',
+      });
+    }
+    if (duelMode !== undefined && !isValidDuelTargetMode(duelMode)) {
+      return reply.status(400).send({
+        code: 'INVALID_DUEL_MODE',
+        message: 'Modalidade de duelo inválida. Use quick, classic, competitive ou long.',
       });
     }
     if (maxPlayers !== undefined && !isValidMaxPlayers(maxPlayers)) {
@@ -215,6 +242,7 @@ export function registerRoomRoutes(
         code,
         difficulty: difficulty as never,
         seriesFormat: seriesFormat as never,
+        duelMode: duelMode as never,
         maxPlayers: maxPlayers as number | undefined,
         action: action as 'start_preparing' | 'cancel' | undefined,
       });

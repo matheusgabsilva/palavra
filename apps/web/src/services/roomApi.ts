@@ -1,5 +1,12 @@
-import type { DifficultyId } from '@chegar/game-engine';
+import {
+  DUEL_TARGET_MODES,
+  DUEL_TARGET_MODE_LIST,
+  type DifficultyId,
+  type DuelTargetMode,
+} from '@chegar/game-engine';
 import { getStoredPlayerToken, type PlayerAvatarId } from './playerApi';
+
+export { DUEL_TARGET_MODES, DUEL_TARGET_MODE_LIST, type DuelTargetMode };
 
 export type RoomStatus = 'waiting' | 'starting' | 'in_progress' | 'finished' | 'cancelled';
 export type RoomVisibility = 'public' | 'private';
@@ -48,6 +55,8 @@ export interface PublicRoom {
   difficulty: DifficultyId;
   seriesFormat: SeriesFormat;
   targetWins: number;
+  duelMode: DuelTargetMode;
+  duelTargetScore: number;
   maxPlayers: number;
   activePlayerCount: number;
   availableSlots: number;
@@ -79,6 +88,7 @@ export async function createRoomApi(params: {
   visibility: RoomVisibility;
   difficulty: DifficultyId;
   seriesFormat?: SeriesFormat;
+  duelMode?: DuelTargetMode;
   maxPlayers: number;
 }): Promise<PublicRoom> {
   const res = await fetch(`${API_BASE}/api/v1/rooms`, {
@@ -110,6 +120,7 @@ export async function updateRoomApi(
   patch: {
     difficulty?: DifficultyId;
     seriesFormat?: SeriesFormat;
+    duelMode?: DuelTargetMode;
     maxPlayers?: number;
     action?: 'start_preparing' | 'cancel';
   }
