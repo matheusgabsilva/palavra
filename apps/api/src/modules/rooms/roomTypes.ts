@@ -14,6 +14,13 @@ export type RoomStatus = 'waiting' | 'starting' | 'in_progress' | 'finished' | '
 export type RoomVisibility = 'public' | 'private';
 export type RoomPlayerRole = 'host' | 'player';
 export type RoomPlayerStatus = 'connected' | 'disconnected' | 'left';
+export type SeriesFormat = 'best_of_3' | 'best_of_5' | 'best_of_7';
+
+export const SERIES_FORMAT_TARGET_WINS: Record<SeriesFormat, number> = {
+  best_of_3: 2,
+  best_of_5: 3,
+  best_of_7: 4,
+};
 
 export interface PublicRoomParticipant {
   playerId: string;
@@ -32,6 +39,8 @@ export interface PublicRoom {
   status: RoomStatus;
   visibility: RoomVisibility;
   difficulty: DifficultyId;
+  seriesFormat: SeriesFormat;
+  targetWins: number;
   maxPlayers: number;
   activePlayerCount: number;
   availableSlots: number;
@@ -54,6 +63,7 @@ export type RoomErrorCode =
   | 'FORBIDDEN_HOST_ONLY'
   | 'ROOM_NOT_WAITING'
   | 'CAPACITY_BELOW_ACTIVE'
+  | 'INVALID_SERIES_FORMAT'
   | 'CODE_GENERATION_FAILED';
 
 export class RoomDomainError extends Error {
@@ -91,6 +101,10 @@ export function isValidRoomCode(code: string): boolean {
 
 export function isValidDifficulty(value: unknown): value is DifficultyId {
   return typeof value === 'string' && value in DIFFICULTIES;
+}
+
+export function isValidSeriesFormat(value: unknown): value is SeriesFormat {
+  return value === 'best_of_3' || value === 'best_of_5' || value === 'best_of_7';
 }
 
 export function isValidVisibility(value: unknown): value is RoomVisibility {

@@ -3,6 +3,31 @@ import { getStoredPlayerToken, type PlayerAvatarId } from './playerApi';
 
 export type RoomStatus = 'waiting' | 'starting' | 'in_progress' | 'finished' | 'cancelled';
 export type RoomVisibility = 'public' | 'private';
+export type SeriesFormat = 'best_of_3' | 'best_of_5' | 'best_of_7';
+
+export const SERIES_FORMAT_META: Record<
+  SeriesFormat,
+  { label: string; shortLabel: string; targetWins: number; description: string }
+> = {
+  best_of_3: {
+    label: 'Melhor de 3',
+    shortLabel: 'MD3',
+    targetWins: 2,
+    description: 'Quem vencer 2 rodadas conquista a série',
+  },
+  best_of_5: {
+    label: 'Melhor de 5',
+    shortLabel: 'MD5',
+    targetWins: 3,
+    description: 'Quem vencer 3 rodadas conquista a série',
+  },
+  best_of_7: {
+    label: 'Melhor de 7',
+    shortLabel: 'MD7',
+    targetWins: 4,
+    description: 'Quem vencer 4 rodadas conquista a série',
+  },
+};
 
 export interface PublicRoomParticipant {
   playerId: string;
@@ -21,6 +46,8 @@ export interface PublicRoom {
   status: RoomStatus;
   visibility: RoomVisibility;
   difficulty: DifficultyId;
+  seriesFormat: SeriesFormat;
+  targetWins: number;
   maxPlayers: number;
   activePlayerCount: number;
   availableSlots: number;
@@ -51,6 +78,7 @@ async function parseRoomResponse(res: Response, fallbackMsg: string): Promise<Pu
 export async function createRoomApi(params: {
   visibility: RoomVisibility;
   difficulty: DifficultyId;
+  seriesFormat?: SeriesFormat;
   maxPlayers: number;
 }): Promise<PublicRoom> {
   const res = await fetch(`${API_BASE}/api/v1/rooms`, {
@@ -81,6 +109,7 @@ export async function updateRoomApi(
   code: string,
   patch: {
     difficulty?: DifficultyId;
+    seriesFormat?: SeriesFormat;
     maxPlayers?: number;
     action?: 'start_preparing' | 'cancel';
   }

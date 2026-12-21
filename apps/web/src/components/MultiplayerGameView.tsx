@@ -3,17 +3,22 @@ import {
   AlertCircle,
   ArrowLeft,
   Clock,
+  Crown,
   Loader2,
+  Play,
+  RotateCcw,
   Send,
   Trophy,
   XCircle,
 } from 'lucide-react';
 import { WordTiles } from './WordTiles';
 import { PlayerAvatar } from './PlayerAvatar';
+import { ConfettiBurst } from './ConfettiBurst';
 import {
   submitMultiplayerMoveApi,
   type PublicMultiplayerGame,
 } from '../services/multiplayerApi';
+import { SERIES_FORMAT_META, type SeriesFormat } from '../services/roomApi';
 
 interface MultiplayerGameViewProps {
   game: PublicMultiplayerGame;
@@ -21,6 +26,8 @@ interface MultiplayerGameViewProps {
   sseConnected: boolean;
   soundEnabled: boolean;
   onGameUpdated: (game: PublicMultiplayerGame) => void;
+  onNextRound: () => Promise<void>;
+  onNewSeries: (format?: SeriesFormat) => Promise<void>;
   onBackToLobby: () => void;
   onPlaySuccess: () => void;
   onPlayError: () => void;
@@ -31,21 +38,63 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
   currentPlayerId,
   sseConnected,
   onGameUpdated,
+  onNextRound,
+  onNewSeries,
   onBackToLobby,
   onPlaySuccess,
   onPlayError,
 }) => {
   const [wordInput, setWordInput] = useState('');
   const [moveError, setMoveError] = useState('');
+  const [roundActionError, setRoundActionError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isAdvancingRound, setIsAdvancingRound] = useState(false);
 
   const isFinished = game.status === 'finished';
   const isPaused = game.status === 'paused';
   const isMyTurn = game.status === 'active' && game.currentTurnPlayerId === currentPlayerId;
+  const isHost = game.participants.some((p) => p.playerId === currentPlayerId && p.role === 'host');
   const currentTurnPlayer = game.participants.find((p) => p.playerId === game.currentTurnPlayerId);
   const winner = game.winnerPlayerId
     ? game.participants.find((p) => p.playerId === game.winnerPlayerId)
     : null;
+  const series = game.series;
+  const isSeriesFinished = series?.status === 'finished';
+  const seriesChampion =
+    isSeriesFinished && series?.winnerPlayerId
+      ? series.scores.find((s) => s.playerId === series.winnerPlayerId) ?? null
+      : null;
+  const formatMeta = series
+    ? SERIES_FORMAT_META[series.format]
+    : SERIES_FORMAT_META.best_of_3;
+
+  const handleNextRoundClick = async () => {
+    setRoundActionError('');
+    setIsAdvancingRound(true);
+    try {
+      await onNextRound();
+    } catch (err) {
+      setRoundActionError(
+        err instanceof Error ? err.message : 'Não foi possível iniciar a próxima rodada.'
+      );
+    } finally {
+      setIsAdvancingRound(false);
+    }
+  };
+
+  const handleNewSeriesClick = async () => {
+    setRoundActionError('');
+    setIsAdvancingRound(true);
+    try {
+      await onNewSeries(series?.format);
+    } catch (err) {
+      setRoundActionError(
+        err instanceof Error ? err.message : 'Não foi possível iniciar uma nova série.'
+      );
+    } finally {
+      setIsAdvancingRound(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,24 +120,78 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
   };
 
   return (
-    <section aria-labelledby="mp-game-title" className="space-y-5">
-      {/* Resultado final */}
+    <section aria-labelledby="mp-game-title" className="space-y-5 animate-fade-in">
+      <ConfettiBurst active={isFinished && game.result === 'won'} />
+
+      {/* Placar permanente da série */}
+      {series && (
+        <div className="glass-panel rounded-2xl p-4 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5 dark:border-slate-700/60">
+            <div className="flex items-center gap-2">
+              <span className="rounded-lg bg-indigo-500/15 px-2.5 py-0.5 text-xs font-black text-indigo-700 ring-1 ring-indigo-500/30 dark:text-indigo-300">
+                Rodada {game.roundNumber}
+              </span>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                {formatMeta.label} • Meta: {series.targetWins} vitórias
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-400">
+              {series.status === 'finished' ? 'Série encerrada' : 'Série em andamento'}
+            </span>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {series.scores.map((sc) => {
+              const isLeader = sc.wins > 0 && sc.wins === Math.max(...series.scores.map((s) => s.wins));
+              const isCurrentTurn = !isFinished && sc.playerId === game.currentTurnPlayerId;
+              return (
+                <div
+                  key={sc.playerId}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                    isCurrentTurn
+                      ? 'active-turn-ring border-cyan-400 bg-cyan-500/15 dark:bg-cyan-500/20'
+                      : isLeader
+                        ? 'border-amber-400/50 bg-amber-500/10 dark:bg-amber-500/15'
+                        : 'border-slate-200/80 bg-white/70 dark:border-slate-700/60 dark:bg-slate-900/50'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <PlayerAvatar avatarId={sc.avatarId} size="sm" />
+                    <span className="truncate text-xs font-bold">{sc.nickname}</span>
+                  </div>
+                  <span className="shrink-0 font-mono text-sm font-black text-emerald-600 dark:text-emerald-400">
+                    {sc.wins}/{series.targetWins}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Resultado final (da rodada ou da série) */}
       {isFinished && (
         <div
-          className={`rounded-2xl border p-6 text-center shadow-sm animate-fade-in ${
-            game.result === 'won'
-              ? 'border-emerald-200 bg-white dark:border-emerald-900/60 dark:bg-slate-900'
-              : 'border-rose-200 bg-white dark:border-rose-900/60 dark:bg-slate-900'
+          className={`glass-panel relative overflow-hidden rounded-3xl p-6 text-center shadow-2xl animate-fade-in ${
+            isSeriesFinished
+              ? 'border-amber-400/60'
+              : game.result === 'won'
+                ? 'border-emerald-400/50'
+                : 'border-rose-400/50'
           }`}
         >
           <div
             className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl ${
-              game.result === 'won'
-                ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400'
-                : 'bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400'
+              isSeriesFinished
+                ? 'bg-amber-100 text-amber-600 dark:bg-amber-950 dark:text-amber-300'
+                : game.result === 'won'
+                  ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400'
+                  : 'bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400'
             }`}
           >
-            {game.result === 'won' ? (
+            {isSeriesFinished ? (
+              <Crown className="h-7 w-7" aria-hidden="true" />
+            ) : game.result === 'won' ? (
               <Trophy className="h-7 w-7" aria-hidden="true" />
             ) : (
               <XCircle className="h-7 w-7" aria-hidden="true" />
@@ -96,31 +199,110 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
           </div>
 
           <h2 className="mt-3 text-xl font-extrabold sm:text-2xl">
-            {game.result === 'won' && winner
-              ? winner.playerId === currentPlayerId
-                ? 'Você venceu a partida!'
-                : `${winner.nickname} venceu a partida!`
-              : 'Limite de saltos atingido — sem vencedor'}
+            {isSeriesFinished && seriesChampion
+              ? seriesChampion.playerId === currentPlayerId
+                ? 'Você é o campeão da série!'
+                : `${seriesChampion.nickname} é o campeão da série!`
+              : game.result === 'won' && winner
+                ? winner.playerId === currentPlayerId
+                  ? 'Você venceu a rodada!'
+                  : `${winner.nickname} venceu a rodada!`
+                : 'Empate — limite de saltos atingido (sem ponto)'}
           </h2>
 
-          {winner && (
+          {(seriesChampion || winner) && (
             <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <PlayerAvatar avatarId={winner.avatarId} size="sm" />
-              <span>{winner.nickname}</span>
+              <PlayerAvatar
+                avatarId={(seriesChampion ?? winner)!.avatarId}
+                size="sm"
+              />
+              <span>{(seriesChampion ?? winner)!.nickname}</span>
             </div>
           )}
 
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
-            {game.startWord} → {game.targetWord} • <strong>{game.totalMoves} saltos</strong>
+            Rodada {game.roundNumber}: {game.startWord} → {game.targetWord} •{' '}
+            <strong>{game.totalMoves} saltos</strong>
             {game.optimalDistance !== null && ` (ótimo: ${game.optimalDistance})`}
             {game.durationMs !== null && ` • ${Math.max(1, Math.round(game.durationMs / 1000))}s`}
           </p>
 
-          <div className="mt-5 flex justify-center">
+          {/* Histórico das rodadas quando a série termina */}
+          {isSeriesFinished && series && series.rounds.length > 0 && (
+            <div className="mx-auto mt-4 max-w-md space-y-1.5 rounded-2xl border border-slate-200/80 bg-white/60 p-3 text-left dark:border-slate-700/60 dark:bg-slate-900/50">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Histórico das rodadas
+              </h3>
+              <ul className="space-y-1 text-xs">
+                {series.rounds.map((r) => (
+                  <li key={r.gameId} className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                      R{r.roundNumber}: {r.startWord} → {r.targetWord}
+                    </span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                      {r.winnerNickname ? r.winnerNickname : 'Empate'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {roundActionError && (
+            <p role="alert" className="mt-3 text-xs font-semibold text-rose-600 dark:text-rose-400">
+              {roundActionError}
+            </p>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {series && !isSeriesFinished && (
+              isHost ? (
+                <button
+                  type="button"
+                  disabled={isAdvancingRound}
+                  onClick={() => void handleNextRoundClick()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {isAdvancingRound ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  Próxima rodada
+                </button>
+              ) : (
+                <span className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  Aguardando o anfitrião iniciar a próxima rodada...
+                </span>
+              )
+            )}
+
+            {isSeriesFinished && (
+              isHost ? (
+                <button
+                  type="button"
+                  disabled={isAdvancingRound}
+                  onClick={() => void handleNewSeriesClick()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {isAdvancingRound ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  Nova série
+                </button>
+              ) : (
+                <span className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  Aguardando o anfitrião iniciar uma nova série...
+                </span>
+              )
+            )}
+
             <button
               type="button"
               onClick={onBackToLobby}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Voltar ao lobby
@@ -130,7 +312,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
       )}
 
       {/* Card principal da partida */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+      <div className="glass-panel rounded-3xl p-5 shadow-xl sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -176,7 +358,7 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
               isPaused
                 ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
                 : isMyTurn
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  ? 'active-turn-ring border-cyan-400/70 bg-cyan-500/15 text-cyan-900 dark:border-cyan-400/60 dark:bg-cyan-500/20 dark:text-cyan-100'
                   : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300'
             }`}
           >
@@ -206,10 +388,10 @@ export const MultiplayerGameView: React.FC<MultiplayerGameViewProps> = ({
             return (
               <div
                 key={p.playerId}
-                className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-semibold ${
+                className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs font-bold transition-all ${
                   isTurn
-                    ? 'border-emerald-500 bg-emerald-50/70 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
-                    : 'border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400'
+                    ? 'active-turn-ring border-cyan-400 bg-cyan-500/15 text-cyan-900 dark:bg-cyan-500/20 dark:text-cyan-100'
+                    : 'border-slate-200 bg-white/80 text-slate-600 dark:border-slate-700/60 dark:bg-slate-800/70 dark:text-slate-300'
                 }`}
               >
                 <PlayerAvatar avatarId={p.avatarId} size="sm" />

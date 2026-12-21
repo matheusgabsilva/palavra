@@ -106,10 +106,10 @@ describe('Motor Multiplayer por Turnos — Fase 14', () => {
         /dicionário/i
       );
 
-      // Descobre um vizinho válido de startWord e o caminho até targetWord
+      // Descobre um vizinho válido de startWord (que não encerre imediatamente, quando possível)
       const neighbors = graph.getNeighbors(game1.startWord);
       assert.ok(neighbors.length >= 1);
-      const step1 = neighbors[0];
+      const step1 = neighbors.find((n) => n !== game1.targetWord) ?? neighbors[0];
 
       // Concorrência: 2 requisições simultâneas para o mesmo turno -> apenas 1 aceita!
       const race = await Promise.allSettled([

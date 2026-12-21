@@ -6,18 +6,21 @@ import {
   generateRoomCode,
   ROOM_TTL_MS,
   RoomDomainError,
+  SERIES_FORMAT_TARGET_WINS,
   type PublicRoom,
   type PublicRoomParticipant,
   type RoomPlayerRole,
   type RoomPlayerStatus,
   type RoomStatus,
   type RoomVisibility,
+  type SeriesFormat,
 } from './roomTypes.js';
 
 export interface CreateRoomInput {
   playerId: string;
   visibility: RoomVisibility;
   difficulty: DifficultyId;
+  seriesFormat?: SeriesFormat;
   maxPlayers: number;
 }
 
@@ -37,6 +40,7 @@ export interface UpdateRoomInput {
   playerId: string;
   code: string;
   difficulty?: DifficultyId;
+  seriesFormat?: SeriesFormat;
   maxPlayers?: number;
   action?: 'start_preparing' | 'cancel';
 }
@@ -61,6 +65,7 @@ function buildPublicRoom(params: {
   status: string;
   visibility: string;
   difficulty: string;
+  seriesFormat?: string;
   maxPlayers: number;
   createdAt: Date;
   updatedAt: Date;
@@ -88,6 +93,11 @@ function buildPublicRoom(params: {
     }));
 
   const activePlayerCount = activeParticipants.length;
+  const seriesFormat: SeriesFormat =
+    params.seriesFormat === 'best_of_5' || params.seriesFormat === 'best_of_7'
+      ? params.seriesFormat
+      : 'best_of_3';
+
   return {
     id: params.id,
     code: params.code,
@@ -95,6 +105,8 @@ function buildPublicRoom(params: {
     status: params.status as RoomStatus,
     visibility: params.visibility as RoomVisibility,
     difficulty: params.difficulty as DifficultyId,
+    seriesFormat,
+    targetWins: SERIES_FORMAT_TARGET_WINS[seriesFormat],
     maxPlayers: params.maxPlayers,
     activePlayerCount,
     availableSlots: Math.max(0, params.maxPlayers - activePlayerCount),
@@ -115,6 +127,7 @@ export class InMemoryRoomStore implements RoomStore {
       status: RoomStatus;
       visibility: RoomVisibility;
       difficulty: DifficultyId;
+      seriesFormat: SeriesFormat;
       maxPlayers: number;
       createdAt: Date;
       updatedAt: Date;
@@ -171,6 +184,7 @@ export class InMemoryRoomStore implements RoomStore {
       status: 'waiting' as RoomStatus,
       visibility: input.visibility,
       difficulty: input.difficulty,
+      seriesFormat: input.seriesFormat ?? 'best_of_3',
       maxPlayers: input.maxPlayers,
       createdAt: now,
       updatedAt: now,
@@ -316,6 +330,7 @@ export class InMemoryRoomStore implements RoomStore {
     }
 
     if (input.difficulty !== undefined) room.difficulty = input.difficulty;
+    if (input.seriesFormat !== undefined) room.seriesFormat = input.seriesFormat;
     if (input.maxPlayers !== undefined) room.maxPlayers = input.maxPlayers;
     if (input.action === 'start_preparing') room.status = 'starting';
     if (input.action === 'cancel') room.status = 'cancelled';
@@ -358,6 +373,7 @@ export class PrismaRoomStore implements RoomStore {
               status: 'waiting',
               visibility: input.visibility,
               difficulty: input.difficulty,
+              seriesFormat: input.seriesFormat ?? 'best_of_3',
               maxPlayers: input.maxPlayers,
               expiresAt,
               players: {
@@ -612,6 +628,7 @@ export class PrismaRoomStore implements RoomStore {
         where: { id: roomRow.id },
         data: {
           ...(input.difficulty !== undefined ? { difficulty: input.difficulty } : {}),
+          ...(input.seriesFormat !== undefined ? { seriesFormat: input.seriesFormat } : {}),
           ...(input.maxPlayers !== undefined ? { maxPlayers: input.maxPlayers } : {}),
           ...(input.action === 'start_preparing' ? { status: 'starting' } : {}),
           ...(input.action === 'cancel' ? { status: 'cancelled' } : {}),

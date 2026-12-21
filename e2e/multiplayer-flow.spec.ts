@@ -69,32 +69,86 @@ test.describe('Partidas Multiplayer por Turnos — Fase 14', () => {
       await expect(pageB.locator('#mp-move-input')).toBeDisabled();
       await expect(pageB.getByText(/Vez de Turn_Host_A/i)).toBeVisible();
 
-      // 6. Alternância real de turnos até a vitória
-      for (let i = 0; i < steps.length; i++) {
-        const currentPage = i % 2 === 0 ? pageA : pageB;
-        const otherPage = i % 2 === 0 ? pageB : pageA;
-        const word = steps[i];
+      // Verifica placar permanente e ausência de overflow horizontal
+      await expect(pageA.getByText(/Rodada 1/i)).toBeVisible();
+      await expect(pageA.getByText(/Melhor de 3/i)).toBeVisible();
+      const hasOverflowA = await pageA.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(hasOverflowA).toBe(false);
 
-        await expect(currentPage.locator('#mp-move-input')).toBeEnabled();
-        await currentPage.locator('#mp-move-input').fill(word);
-        await currentPage.getByRole('button', { name: /Enviar/i }).click();
+      // Helper para jogar a rodada atual até finalizar (com reconexão no meio da Rodada 1)
+      const playCurrentRound = async (roundNum: number) => {
+        const sA = await pageA.locator('[aria-label^="Palavra "]').nth(1).getAttribute('aria-label');
+        const tA = await pageA.locator('[aria-label^="Palavra "]').nth(0).getAttribute('aria-label');
+        const sWord = sA!.replace('Palavra ', '');
+        const tWord = tA!.replace('Palavra ', '');
+        const roundBfs = findShortestPath(graph, sWord, tWord, { maxDepth: 7 });
+        expect(roundBfs.found).toBe(true);
+        const roundSteps = roundBfs.path.slice(1);
 
-        // Outro jogador recebe a atualização em tempo real via SSE
-        await expect(otherPage.getByLabel(`Palavra ${word}`).first()).toBeVisible();
+        for (let i = 0; i < roundSteps.length; i++) {
+          // Aguarda até que exatamente um dos dois jogadores esteja com "Sua vez!" ativo
+          await expect
+            .poll(async () => {
+              const aTurn = await pageA.getByText(/Sua vez!/i).isVisible();
+              const bTurn = await pageB.getByText(/Sua vez!/i).isVisible();
+              return aTurn ? 'A' : bTurn ? 'B' : null;
+            })
+            .not.toBeNull();
 
-        // Testa reconexão após o primeiro passo (reload de B na URL /room/:code)
-        if (i === 0 && steps.length > 1) {
-          await pageB.reload();
-          await expect(pageB.getByText(/Alvo da sala/i)).toBeVisible();
-          await expect(pageB.getByLabel(`Palavra ${word}`).first()).toBeVisible();
+          const aTurn = await pageA.getByText(/Sua vez!/i).isVisible();
+          const currentPage = aTurn ? pageA : pageB;
+          const otherPage = aTurn ? pageB : pageA;
+          const word = roundSteps[i];
+
+          await expect(currentPage.locator('#mp-move-input')).toBeEnabled();
+          await currentPage.locator('#mp-move-input').fill(word);
+          await currentPage.getByRole('button', { name: /Enviar/i }).click();
+
+          await expect(otherPage.getByLabel(`Palavra ${word}`).first()).toBeVisible();
+
+          if (roundNum === 1 && i === 0 && roundSteps.length > 1) {
+            await pageB.reload();
+            await expect(pageB.getByText(/Alvo da sala/i)).toBeVisible();
+            await expect(pageB.getByLabel(`Palavra ${word}`).first()).toBeVisible();
+          }
         }
+
+        // Aguarda o resultado da rodada ou da série renderizar em ambas as telas
+        await expect(
+          pageA.getByRole('heading', { name: /venceu a rodada!|campeão da série!/i })
+        ).toBeVisible();
+        await expect(
+          pageB.getByRole('heading', { name: /venceu a rodada!|campeão da série!/i })
+        ).toBeVisible();
+      };
+
+      // 6. Joga rodadas até definir o campeão da série Melhor de 3 (2 vitórias)
+      await playCurrentRound(1);
+
+      let roundCounter = 1;
+      while ((await pageA.getByRole('heading', { name: /campeão da série!/i }).count()) === 0) {
+        roundCounter += 1;
+        await expect(pageB.getByText(/Aguardando o anfitrião iniciar a próxima rodada/i)).toBeVisible();
+        await pageA.getByRole('button', { name: /Próxima rodada/i }).click();
+        await expect(pageA.getByText(new RegExp(`Rodada ${roundCounter}`, 'i'))).toBeVisible();
+        await expect(pageB.getByText(new RegExp(`Rodada ${roundCounter}`, 'i'))).toBeVisible();
+        await playCurrentRound(roundCounter);
       }
 
-      // 7. Ambos recebem resultado final de vitória e campo de jogada é encerrado
-      await expect(pageA.getByRole('heading', { name: /venceu a partida!/i })).toBeVisible();
-      await expect(pageB.getByRole('heading', { name: /venceu a partida!/i })).toBeVisible();
+      // 7. Tela de campeão, histórico das rodadas e Nova série na mesma sala
+      await expect(pageA.getByRole('heading', { name: /campeão da série!/i })).toBeVisible();
+      await expect(pageB.getByRole('heading', { name: /campeão da série!/i })).toBeVisible();
+      await expect(pageA.getByText(/Histórico das rodadas/i)).toBeVisible();
       await expect(pageA.locator('#mp-move-input')).toHaveCount(0);
       await expect(pageB.locator('#mp-move-input')).toHaveCount(0);
+
+      // Host inicia Nova série na mesma sala -> placar zerado e Rodada 1 para ambos
+      await pageA.getByRole('button', { name: /Nova série/i }).click();
+      await expect(pageA.getByText(/Rodada 1/i)).toBeVisible();
+      await expect(pageB.getByText(/Rodada 1/i)).toBeVisible();
+      await expect(pageA.locator('#mp-move-input')).toBeVisible();
     } finally {
       await contextA.close();
       await contextB.close();

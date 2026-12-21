@@ -27,6 +27,7 @@ import { WordTiles } from './components/WordTiles';
 import { TutorialModal, TUTORIAL_STORAGE_KEY } from './components/TutorialModal';
 import { PlayerAvatar } from './components/PlayerAvatar';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
+import { ConfettiBurst } from './components/ConfettiBurst';
 import {
   CreateRoomView,
   JoinRoomView,
@@ -48,6 +49,8 @@ import {
 import {
   getRoomMultiplayerGameApi,
   startMultiplayerGameApi,
+  startNewSeriesApi,
+  startNextRoundApi,
   subscribeMultiplayerGameEvents,
   type PublicMultiplayerGame,
 } from './services/multiplayerApi';
@@ -588,18 +591,23 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
+    <div className="relative min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-[#0b0f19] dark:text-slate-100">
+      <ConfettiBurst active={screen === 'victory'} />
+      {/* Brilho ambiente sutil compartilhado com Quem Sou? */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+        <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-cyan-500/10 blur-3xl dark:bg-cyan-500/15" />
+        <div className="absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-500/15" />
+      </div>
+
       {/* Header */}
-      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/80">
+      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b0f19]/85">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3 sm:px-6">
           <button
             type="button"
             onClick={() => setScreen('home')}
-            className="flex items-center gap-2.5 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            className="flex items-center gap-2.5 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 font-mono text-lg font-bold text-white shadow-sm">
-              C
-            </span>
+            <img src="/logo.svg" alt="" className="h-9 w-9 shrink-0 drop-shadow-md" />
             <div>
               <span className="block text-base font-extrabold tracking-tight sm:text-lg">
                 Chegar na Palavra
@@ -665,24 +673,32 @@ export function App() {
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         {/* TELA 1: INICIAL E SELEÇÃO DE DIFICULDADE */}
         {screen === 'home' && (
-          <section aria-labelledby="home-title" className="space-y-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                Escada de Palavras
-              </div>
-              <h1 id="home-title" className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Transforme uma palavra na outra, uma letra por vez.
-              </h1>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-                Escolha a dificuldade, digite sua palavra inicial e sorteie um destino alcançável.
-                Cada passo deve formar uma palavra real em português.
-              </p>
+          <section aria-labelledby="home-title" className="relative space-y-6 animate-fade-in">
+            <div className="glass-panel relative overflow-hidden rounded-3xl p-6 shadow-xl">
+              <div className="pointer-events-none absolute -top-12 -right-12 h-32 w-32 rounded-full bg-cyan-500/15 blur-2xl" />
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-2.5">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 px-3 py-1 text-xs font-extrabold text-cyan-700 dark:text-cyan-300">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    Escada de Palavras
+                  </div>
+                  <h1 id="home-title" className="text-2xl font-black tracking-tight sm:text-3xl">
+                    Transforme uma palavra na outra, uma letra por vez.
+                  </h1>
+                  <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
+                    Escolha a dificuldade, digite sua palavra inicial e sorteie um destino alcançável.
+                    Cada passo deve formar uma palavra real em português.
+                  </p>
+                </div>
 
-              <div className="mt-5 flex justify-center">
-                <div className="flex flex-col items-center gap-2">
+                <div className="flex shrink-0 flex-col items-center gap-2 self-center rounded-2xl border border-slate-200/70 bg-slate-50/80 p-4 dark:border-slate-700/60 dark:bg-slate-900/60">
+                  <img
+                    src="/logo.svg"
+                    alt="Logo Chegar na Palavra"
+                    className="mb-1 h-14 w-14 drop-shadow-lg animate-pulse-subtle"
+                  />
                   <WordTiles word="SINO" variant="start" size="sm" />
-                  <span className="text-xs font-semibold text-slate-400">↓ 1 letra por passo</span>
+                  <span className="text-[11px] font-bold text-slate-400">↓ 1 letra por passo</span>
                   <WordTiles word="SONO" previousWord="SINO" size="sm" />
                 </div>
               </div>
@@ -810,6 +826,14 @@ export function App() {
             sseConnected={sseConnected}
             soundEnabled={soundEnabled}
             onGameUpdated={setActiveMultiplayerGame}
+            onNextRound={async () => {
+              const nextRound = await startNextRoundApi(activeMultiplayerGame.roomCode);
+              setActiveMultiplayerGame(nextRound);
+            }}
+            onNewSeries={async (format) => {
+              const nextGame = await startNewSeriesApi(activeMultiplayerGame.roomCode, format);
+              setActiveMultiplayerGame(nextGame);
+            }}
             onBackToLobby={async () => {
               try {
                 const refreshed = await getRoomApi(activeMultiplayerGame.roomCode);
@@ -827,8 +851,8 @@ export function App() {
 
         {/* TELA 2: PREPARAÇÃO DO DESAFIO */}
         {screen === 'prepare' && (
-          <section aria-labelledby="prepare-title" className="space-y-5">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <section aria-labelledby="prepare-title" className="space-y-5 animate-fade-in">
+            <div className="glass-panel rounded-3xl p-5 shadow-xl sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h1 id="prepare-title" className="text-xl font-extrabold sm:text-2xl">
                   Preparação do desafio
@@ -1076,8 +1100,8 @@ export function App() {
 
         {/* TELA 3: PARTIDA REAL */}
         {screen === 'game' && activeGame && (
-          <section aria-labelledby="game-title" className="space-y-5">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <section aria-labelledby="game-title" className="space-y-5 animate-fade-in">
+            <div className="glass-panel rounded-3xl p-5 shadow-xl sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -1237,8 +1261,8 @@ export function App() {
 
         {/* TELA 4: VITÓRIA */}
         {screen === 'victory' && activeGame && (
-          <section aria-labelledby="victory-title" className="space-y-5">
-            <div className="rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-sm dark:border-emerald-900/60 dark:bg-slate-900">
+          <section aria-labelledby="victory-title" className="space-y-5 animate-fade-in">
+            <div className="glass-panel rounded-3xl border-emerald-300/60 p-6 text-center shadow-2xl dark:border-emerald-500/40">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
                 <Trophy className="h-7 w-7" aria-hidden="true" />
               </div>
@@ -1307,8 +1331,8 @@ export function App() {
 
         {/* TELA 5: DERROTA */}
         {screen === 'defeat' && activeGame && (
-          <section aria-labelledby="defeat-title" className="space-y-5">
-            <div className="rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm dark:border-rose-900/60 dark:bg-slate-900">
+          <section aria-labelledby="defeat-title" className="space-y-5 animate-fade-in">
+            <div className="glass-panel rounded-3xl border-rose-300/60 p-6 text-center shadow-2xl dark:border-rose-500/40">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
                 <XCircle className="h-7 w-7" aria-hidden="true" />
               </div>

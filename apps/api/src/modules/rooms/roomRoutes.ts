@@ -7,6 +7,7 @@ import {
   isValidDifficulty,
   isValidMaxPlayers,
   isValidRoomCode,
+  isValidSeriesFormat,
   isValidVisibility,
   normalizeRoomCode,
   RoomDomainError,
@@ -69,12 +70,17 @@ export function registerRoomRoutes(
   const { playerStore, roomStore, sseHub, allowedOrigins, onParticipantLeft } = deps;
 
   app.post<{
-    Body: { visibility?: unknown; difficulty?: unknown; maxPlayers?: unknown };
+    Body: { visibility?: unknown; difficulty?: unknown; seriesFormat?: unknown; maxPlayers?: unknown };
   }>('/api/v1/rooms', async (request, reply) => {
     const player = await authenticatePlayer(request, reply, playerStore);
     if (!player) return;
 
-    const { visibility = 'private', difficulty = 'facil', maxPlayers = 4 } = request.body ?? {};
+    const {
+      visibility = 'private',
+      difficulty = 'facil',
+      seriesFormat = 'best_of_3',
+      maxPlayers = 4,
+    } = request.body ?? {};
     if (!isValidVisibility(visibility)) {
       return reply.status(400).send({
         code: 'INVALID_VISIBILITY',
@@ -85,6 +91,12 @@ export function registerRoomRoutes(
       return reply.status(400).send({
         code: 'INVALID_DIFFICULTY',
         message: 'Dificuldade inválida.',
+      });
+    }
+    if (!isValidSeriesFormat(seriesFormat)) {
+      return reply.status(400).send({
+        code: 'INVALID_SERIES_FORMAT',
+        message: 'Formato de série inválido. Use best_of_3, best_of_5 ou best_of_7.',
       });
     }
     if (!isValidMaxPlayers(maxPlayers)) {
@@ -99,6 +111,7 @@ export function registerRoomRoutes(
         playerId: player.id,
         visibility,
         difficulty,
+        seriesFormat,
         maxPlayers,
       });
       return reply.status(201).send({ room });
@@ -157,7 +170,7 @@ export function registerRoomRoutes(
 
   app.patch<{
     Params: { code: string };
-    Body: { difficulty?: unknown; maxPlayers?: unknown; action?: unknown };
+    Body: { difficulty?: unknown; seriesFormat?: unknown; maxPlayers?: unknown; action?: unknown };
   }>('/api/v1/rooms/:code', async (request, reply) => {
     const player = await authenticatePlayer(request, reply, playerStore);
     if (!player) return;
@@ -170,11 +183,17 @@ export function registerRoomRoutes(
       });
     }
 
-    const { difficulty, maxPlayers, action } = request.body ?? {};
+    const { difficulty, seriesFormat, maxPlayers, action } = request.body ?? {};
     if (difficulty !== undefined && !isValidDifficulty(difficulty)) {
       return reply.status(400).send({
         code: 'INVALID_DIFFICULTY',
         message: 'Dificuldade inválida.',
+      });
+    }
+    if (seriesFormat !== undefined && !isValidSeriesFormat(seriesFormat)) {
+      return reply.status(400).send({
+        code: 'INVALID_SERIES_FORMAT',
+        message: 'Formato de série inválido. Use best_of_3, best_of_5 ou best_of_7.',
       });
     }
     if (maxPlayers !== undefined && !isValidMaxPlayers(maxPlayers)) {
@@ -195,6 +214,7 @@ export function registerRoomRoutes(
         playerId: player.id,
         code,
         difficulty: difficulty as never,
+        seriesFormat: seriesFormat as never,
         maxPlayers: maxPlayers as number | undefined,
         action: action as 'start_preparing' | 'cancel' | undefined,
       });

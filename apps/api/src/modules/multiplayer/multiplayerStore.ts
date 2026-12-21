@@ -10,14 +10,23 @@ import {
   type GameState,
 } from '@chegar/game-engine';
 import type { PlayerAvatarId } from '../players/playerAuth.js';
-import type { RoomPlayerRole, RoomPlayerStatus } from '../rooms/roomTypes.js';
+import {
+  SERIES_FORMAT_TARGET_WINS,
+  type RoomPlayerRole,
+  type RoomPlayerStatus,
+  type SeriesFormat,
+} from '../rooms/roomTypes.js';
 import {
   MultiplayerDomainError,
   type MultiplayerGameResult,
   type MultiplayerGameStatus,
+  type MultiplayerSeriesStatus,
   type PublicMultiplayerGame,
   type PublicMultiplayerMove,
   type PublicMultiplayerParticipant,
+  type PublicMultiplayerSeries,
+  type PublicSeriesRoundSummary,
+  type PublicSeriesScoreEntry,
 } from './multiplayerTypes.js';
 
 export interface StartMultiplayerGameInput {
@@ -25,6 +34,26 @@ export interface StartMultiplayerGameInput {
   hostPlayerId: string;
   generator: ChallengeGenerator;
   graph: WordGraph;
+}
+
+export interface StartNextRoundInput {
+  roomCode: string;
+  hostPlayerId: string;
+  generator: ChallengeGenerator;
+  graph: WordGraph;
+}
+
+export interface StartNewSeriesInput {
+  roomCode: string;
+  hostPlayerId: string;
+  seriesFormat?: SeriesFormat;
+  generator: ChallengeGenerator;
+  graph: WordGraph;
+}
+
+export interface StartRoundResult {
+  game: PublicMultiplayerGame;
+  previousGameId: string | null;
 }
 
 export interface SubmitMultiplayerMoveInput {
@@ -50,11 +79,17 @@ export interface ActiveDisconnectRecoveryItem {
 
 export interface MultiplayerStore {
   startGame(input: StartMultiplayerGameInput): Promise<PublicMultiplayerGame>;
+  startNextRound(input: StartNextRoundInput): Promise<StartRoundResult>;
+  startNewSeries(input: StartNewSeriesInput): Promise<StartRoundResult>;
   getGameById(gameId: string, requesterPlayerId: string): Promise<PublicMultiplayerGame | null>;
   getLatestGameByRoomCode(
     roomCode: string,
     requesterPlayerId: string
   ): Promise<PublicMultiplayerGame | null>;
+  getLatestSeriesByRoomCode(
+    roomCode: string,
+    requesterPlayerId: string
+  ): Promise<PublicMultiplayerSeries | null>;
   submitMove(input: SubmitMultiplayerMoveInput): Promise<SubmitMultiplayerMoveResult>;
   advanceTurnOnTimeout(
     gameId: string,
@@ -72,16 +107,27 @@ export interface MultiplayerStore {
 function drawChallengeForRoom(
   generator: ChallengeGenerator,
   graph: WordGraph,
-  difficulty: DifficultyId
+  difficulty: DifficultyId,
+  avoidPair?: { startWord: string; targetWord: string }
 ): { startWord: string; targetWord: string; optimalDistance: number | null; maxJumps: number } {
-  const auto = generator.drawAutoChallenge(difficulty);
-  if (auto) {
-    return {
-      startWord: auto.startWord,
-      targetWord: auto.targetWord,
-      optimalDistance: auto.optimalDistance,
-      maxJumps: auto.maxJumps,
-    };
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const auto = generator.drawAutoChallenge(difficulty);
+    if (auto) {
+      if (
+        avoidPair &&
+        auto.startWord === avoidPair.startWord &&
+        auto.targetWord === avoidPair.targetWord &&
+        attempt < 4
+      ) {
+        continue;
+      }
+      return {
+        startWord: auto.startWord,
+        targetWord: auto.targetWord,
+        optimalDistance: auto.optimalDistance,
+        maxJumps: auto.maxJumps,
+      };
+    }
   }
 
   // Fallback determinístico para grafos pequenos de teste sem metadados completos
@@ -106,10 +152,109 @@ function drawChallengeForRoom(
   );
 }
 
+function buildPublicSeries(params: {
+  id: string;
+  roomId: string;
+  roomCode: string;
+  format: string;
+  targetWins: number;
+  status: string;
+  winnerPlayerId: string | null;
+  currentRoundNumber: number;
+  startedAt: Date;
+  finishedAt: Date | null;
+  scores: Array<{
+    playerId: string;
+    wins: number;
+    player: { nickname: string; avatarId: string };
+  }>;
+  rounds: Array<{
+    id: string;
+    roundNumber: number;
+    startWord: string;
+    targetWord: string;
+    status: string;
+    result: string | null;
+    winnerPlayerId: string | null;
+    totalMoves: number;
+    startedAt: Date;
+    finishedAt: Date | null;
+    winnerPlayer?: { nickname: string } | null;
+  }>;
+  roomPlayers: Array<{
+    playerId: string;
+    role: string;
+    status: string;
+    player: { nickname: string; avatarId: string };
+  }>;
+}): PublicMultiplayerSeries {
+  const rpMap = new Map(params.roomPlayers.map((rp) => [rp.playerId, rp]));
+  const scoreMap = new Map(params.scores.map((s) => [s.playerId, s]));
+
+  const allPlayerIds = new Set<string>([
+    ...params.scores.map((s) => s.playerId),
+    ...params.roomPlayers.filter((rp) => rp.status !== 'left').map((rp) => rp.playerId),
+  ]);
+
+  const scores: PublicSeriesScoreEntry[] = Array.from(allPlayerIds)
+    .map((pid) => {
+      const sc = scoreMap.get(pid);
+      const rp = rpMap.get(pid);
+      return {
+        playerId: pid,
+        nickname: sc?.player.nickname ?? rp?.player.nickname ?? 'Jogador',
+        avatarId: ((sc?.player.avatarId ?? rp?.player.avatarId) as PlayerAvatarId) ?? 'owl',
+        role: (rp?.role as RoomPlayerRole) ?? 'player',
+        status: (rp?.status as RoomPlayerStatus) ?? 'disconnected',
+        wins: sc?.wins ?? 0,
+      };
+    })
+    .sort((a, b) => b.wins - a.wins || a.nickname.localeCompare(b.nickname));
+
+  const rounds: PublicSeriesRoundSummary[] = [...params.rounds]
+    .sort((a, b) => a.roundNumber - b.roundNumber)
+    .map((r) => ({
+      gameId: r.id,
+      roundNumber: r.roundNumber,
+      startWord: r.startWord,
+      targetWord: r.targetWord,
+      status: r.status as MultiplayerGameStatus,
+      result: r.result as MultiplayerGameResult,
+      winnerPlayerId: r.winnerPlayerId,
+      winnerNickname:
+        r.winnerPlayer?.nickname ??
+        (r.winnerPlayerId ? rpMap.get(r.winnerPlayerId)?.player.nickname ?? null : null),
+      totalMoves: r.totalMoves,
+      startedAt: r.startedAt.toISOString(),
+      finishedAt: r.finishedAt ? r.finishedAt.toISOString() : null,
+    }));
+
+  const format: SeriesFormat =
+    params.format === 'best_of_5' || params.format === 'best_of_7' ? params.format : 'best_of_3';
+
+  return {
+    id: params.id,
+    roomId: params.roomId,
+    roomCode: params.roomCode,
+    format,
+    targetWins: params.targetWins,
+    status: params.status as MultiplayerSeriesStatus,
+    winnerPlayerId: params.winnerPlayerId,
+    currentRoundNumber: params.currentRoundNumber,
+    scores,
+    rounds,
+    startedAt: params.startedAt.toISOString(),
+    finishedAt: params.finishedAt ? params.finishedAt.toISOString() : null,
+  };
+}
+
 function buildPublicMultiplayerGame(params: {
   id: string;
   roomId: string;
   roomCode: string;
+  seriesId?: string | null;
+  roundNumber?: number;
+  series?: PublicMultiplayerSeries | null;
   difficulty: string;
   startWord: string;
   targetWord: string;
@@ -182,6 +327,9 @@ function buildPublicMultiplayerGame(params: {
     id: params.id,
     roomId: params.roomId,
     roomCode: params.roomCode,
+    seriesId: params.seriesId ?? null,
+    roundNumber: params.roundNumber ?? 1,
+    series: params.series ?? null,
     difficulty: params.difficulty as DifficultyId,
     startWord: params.startWord,
     targetWord: params.targetWord,
@@ -308,10 +456,17 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
   constructor(private readonly prisma: PrismaClient) {}
 
   async startGame(input: StartMultiplayerGameInput): Promise<PublicMultiplayerGame> {
-    const challenge = await this.prisma.$transaction(async (tx) => {
+    const gameId = await this.prisma.$transaction(async (tx) => {
       const lockedRooms = await tx.$queryRaw<
-        Array<{ id: string; code: string; hostPlayerId: string; status: string; difficulty: string }>
-      >`SELECT "id", "code", "hostPlayerId", "status", "difficulty" FROM "Room" WHERE "code" = ${input.roomCode} FOR UPDATE`;
+        Array<{
+          id: string;
+          code: string;
+          hostPlayerId: string;
+          status: string;
+          difficulty: string;
+          seriesFormat: string;
+        }>
+      >`SELECT "id", "code", "hostPlayerId", "status", "difficulty", "seriesFormat" FROM "Room" WHERE "code" = ${input.roomCode} FOR UPDATE`;
 
       if (lockedRooms.length === 0) {
         throw new MultiplayerDomainError('ROOM_NOT_FOUND', 404, 'Sala não encontrada.');
@@ -330,6 +485,18 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
           'ROOM_INVALID_STATE',
           409,
           'A sala não está pronta para iniciar uma nova partida.'
+        );
+      }
+
+      const activeSeries = await tx.multiplayerSeries.findFirst({
+        where: { roomId: room.id, status: 'in_progress' },
+        select: { id: true },
+      });
+      if (activeSeries) {
+        throw new MultiplayerDomainError(
+          'SERIES_IN_PROGRESS',
+          409,
+          'Já existe uma série em andamento nesta sala.'
         );
       }
 
@@ -355,6 +522,11 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
         );
       }
 
+      const format: SeriesFormat =
+        room.seriesFormat === 'best_of_5' || room.seriesFormat === 'best_of_7'
+          ? room.seriesFormat
+          : 'best_of_3';
+      const targetWins = SERIES_FORMAT_TARGET_WINS[format];
       const drawn = drawChallengeForRoom(
         input.generator,
         input.graph,
@@ -368,9 +540,28 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
         data: { status: 'in_progress', updatedAt: now },
       });
 
+      const series = await tx.multiplayerSeries.create({
+        data: {
+          roomId: room.id,
+          format,
+          targetWins,
+          status: 'in_progress',
+          currentRoundNumber: 1,
+          startedAt: now,
+          scores: {
+            create: turnOrder.map((pid) => ({
+              playerId: pid,
+              wins: 0,
+            })),
+          },
+        },
+      });
+
       const created = await tx.multiplayerGame.create({
         data: {
           roomId: room.id,
+          seriesId: series.id,
+          roundNumber: 1,
           difficulty: room.difficulty,
           startWord: drawn.startWord,
           targetWord: drawn.targetWord,
@@ -390,11 +581,291 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
       return created.id;
     });
 
-    const loaded = await this.getGameById(challenge, input.hostPlayerId);
+    const loaded = await this.getGameById(gameId, input.hostPlayerId);
     if (!loaded) {
       throw new MultiplayerDomainError('GAME_NOT_FOUND', 404, 'Partida não encontrada.');
     }
     return loaded;
+  }
+
+  async startNextRound(input: StartNextRoundInput): Promise<StartRoundResult> {
+    const { gameId, previousGameId } = await this.prisma.$transaction(async (tx) => {
+      const lockedRooms = await tx.$queryRaw<
+        Array<{ id: string; hostPlayerId: string; status: string; difficulty: string }>
+      >`SELECT "id", "hostPlayerId", "status", "difficulty" FROM "Room" WHERE "code" = ${input.roomCode} FOR UPDATE`;
+
+      if (lockedRooms.length === 0) {
+        throw new MultiplayerDomainError('ROOM_NOT_FOUND', 404, 'Sala não encontrada.');
+      }
+
+      const room = lockedRooms[0];
+      if (room.hostPlayerId !== input.hostPlayerId) {
+        throw new MultiplayerDomainError(
+          'FORBIDDEN_HOST_ONLY',
+          403,
+          'Apenas o anfitrião pode iniciar a próxima rodada.'
+        );
+      }
+
+      const lockedSeries = await tx.$queryRaw<
+        Array<{ id: string; status: string; currentRoundNumber: number }>
+      >`SELECT "id", "status", "currentRoundNumber" FROM "MultiplayerSeries" WHERE "roomId" = ${room.id} ORDER BY "startedAt" DESC LIMIT 1 FOR UPDATE`;
+
+      if (lockedSeries.length === 0) {
+        throw new MultiplayerDomainError('SERIES_NOT_FOUND', 404, 'Nenhuma série encontrada para esta sala.');
+      }
+
+      const series = lockedSeries[0];
+      if (series.status !== 'in_progress') {
+        throw new MultiplayerDomainError(
+          'SERIES_ALREADY_FINISHED',
+          409,
+          'Esta série já foi encerrada. Inicie uma nova série.'
+        );
+      }
+
+      const activeRound = await tx.multiplayerGame.findFirst({
+        where: { seriesId: series.id, status: { in: ['active', 'paused'] } },
+        select: { id: true },
+      });
+      if (activeRound) {
+        throw new MultiplayerDomainError(
+          'ROUND_STILL_ACTIVE',
+          409,
+          'A rodada atual ainda está em andamento.'
+        );
+      }
+
+      const latestRound = await tx.multiplayerGame.findFirst({
+        where: { seriesId: series.id },
+        orderBy: { roundNumber: 'desc' },
+        select: { id: true, roundNumber: true, startWord: true, targetWord: true },
+      });
+
+      const activePlayers = await tx.roomPlayer.findMany({
+        where: { roomId: room.id, status: { not: 'left' } },
+        orderBy: { joinedAt: 'asc' },
+      });
+
+      if (activePlayers.length < 2) {
+        throw new MultiplayerDomainError(
+          'NOT_ENOUGH_PLAYERS',
+          400,
+          'São necessários pelo menos 2 jogadores para iniciar.'
+        );
+      }
+
+      if (!activePlayers.every((p) => p.status === 'connected')) {
+        throw new MultiplayerDomainError(
+          'PLAYERS_NOT_CONNECTED',
+          409,
+          'Todos os participantes precisam estar conectados para iniciar.'
+        );
+      }
+
+      await tx.multiplayerSeriesScore.createMany({
+        data: activePlayers.map((p) => ({
+          seriesId: series.id,
+          playerId: p.playerId,
+          wins: 0,
+        })),
+        skipDuplicates: true,
+      });
+
+      const nextRoundNumber = (latestRound?.roundNumber ?? series.currentRoundNumber) + 1;
+      const startOffset = (nextRoundNumber - 1) % activePlayers.length;
+      const turnOrder = [
+        ...activePlayers.slice(startOffset),
+        ...activePlayers.slice(0, startOffset),
+      ].map((p) => p.playerId);
+
+      const drawn = drawChallengeForRoom(
+        input.generator,
+        input.graph,
+        room.difficulty as DifficultyId,
+        latestRound
+          ? { startWord: latestRound.startWord, targetWord: latestRound.targetWord }
+          : undefined
+      );
+      const now = new Date();
+
+      await tx.multiplayerSeries.update({
+        where: { id: series.id },
+        data: { currentRoundNumber: nextRoundNumber, updatedAt: now },
+      });
+
+      await tx.room.update({
+        where: { id: room.id },
+        data: { status: 'in_progress', updatedAt: now },
+      });
+
+      const created = await tx.multiplayerGame.create({
+        data: {
+          roomId: room.id,
+          seriesId: series.id,
+          roundNumber: nextRoundNumber,
+          difficulty: room.difficulty,
+          startWord: drawn.startWord,
+          targetWord: drawn.targetWord,
+          optimalDistance: drawn.optimalDistance,
+          maxJumps: drawn.maxJumps,
+          status: 'active',
+          turnOrder,
+          currentTurnIndex: 0,
+          currentTurnPlayerId: turnOrder[0],
+          turnVersion: 1,
+          totalMoves: 0,
+          turnStartedAt: now,
+          startedAt: now,
+        },
+      });
+
+      return { gameId: created.id, previousGameId: latestRound?.id ?? null };
+    });
+
+    const loaded = await this.getGameById(gameId, input.hostPlayerId);
+    if (!loaded) {
+      throw new MultiplayerDomainError('GAME_NOT_FOUND', 404, 'Rodada não encontrada.');
+    }
+    return { game: loaded, previousGameId };
+  }
+
+  async startNewSeries(input: StartNewSeriesInput): Promise<StartRoundResult> {
+    const { gameId, previousGameId } = await this.prisma.$transaction(async (tx) => {
+      const lockedRooms = await tx.$queryRaw<
+        Array<{
+          id: string;
+          hostPlayerId: string;
+          status: string;
+          difficulty: string;
+          seriesFormat: string;
+        }>
+      >`SELECT "id", "hostPlayerId", "status", "difficulty", "seriesFormat" FROM "Room" WHERE "code" = ${input.roomCode} FOR UPDATE`;
+
+      if (lockedRooms.length === 0) {
+        throw new MultiplayerDomainError('ROOM_NOT_FOUND', 404, 'Sala não encontrada.');
+      }
+
+      const room = lockedRooms[0];
+      if (room.hostPlayerId !== input.hostPlayerId) {
+        throw new MultiplayerDomainError(
+          'FORBIDDEN_HOST_ONLY',
+          403,
+          'Apenas o anfitrião pode iniciar uma nova série.'
+        );
+      }
+
+      const activeSeries = await tx.multiplayerSeries.findFirst({
+        where: { roomId: room.id, status: 'in_progress' },
+        select: { id: true },
+      });
+      if (activeSeries) {
+        throw new MultiplayerDomainError(
+          'SERIES_IN_PROGRESS',
+          409,
+          'Já existe uma série em andamento nesta sala.'
+        );
+      }
+
+      const activePlayers = await tx.roomPlayer.findMany({
+        where: { roomId: room.id, status: { not: 'left' } },
+        orderBy: { joinedAt: 'asc' },
+      });
+
+      if (activePlayers.length < 2) {
+        throw new MultiplayerDomainError(
+          'NOT_ENOUGH_PLAYERS',
+          400,
+          'São necessários pelo menos 2 jogadores para iniciar.'
+        );
+      }
+
+      if (!activePlayers.every((p) => p.status === 'connected')) {
+        throw new MultiplayerDomainError(
+          'PLAYERS_NOT_CONNECTED',
+          409,
+          'Todos os participantes precisam estar conectados para iniciar.'
+        );
+      }
+
+      const latestRound = await tx.multiplayerGame.findFirst({
+        where: { roomId: room.id },
+        orderBy: { startedAt: 'desc' },
+        select: { id: true, startWord: true, targetWord: true },
+      });
+
+      const resolvedFormat: SeriesFormat = input.seriesFormat
+        ? input.seriesFormat
+        : room.seriesFormat === 'best_of_5' || room.seriesFormat === 'best_of_7'
+          ? room.seriesFormat
+          : 'best_of_3';
+      const targetWins = SERIES_FORMAT_TARGET_WINS[resolvedFormat];
+      const drawn = drawChallengeForRoom(
+        input.generator,
+        input.graph,
+        room.difficulty as DifficultyId,
+        latestRound
+          ? { startWord: latestRound.startWord, targetWord: latestRound.targetWord }
+          : undefined
+      );
+      const turnOrder = activePlayers.map((p) => p.playerId);
+      const now = new Date();
+
+      await tx.room.update({
+        where: { id: room.id },
+        data: {
+          status: 'in_progress',
+          seriesFormat: resolvedFormat,
+          updatedAt: now,
+        },
+      });
+
+      const series = await tx.multiplayerSeries.create({
+        data: {
+          roomId: room.id,
+          format: resolvedFormat,
+          targetWins,
+          status: 'in_progress',
+          currentRoundNumber: 1,
+          startedAt: now,
+          scores: {
+            create: turnOrder.map((pid) => ({
+              playerId: pid,
+              wins: 0,
+            })),
+          },
+        },
+      });
+
+      const created = await tx.multiplayerGame.create({
+        data: {
+          roomId: room.id,
+          seriesId: series.id,
+          roundNumber: 1,
+          difficulty: room.difficulty,
+          startWord: drawn.startWord,
+          targetWord: drawn.targetWord,
+          optimalDistance: drawn.optimalDistance,
+          maxJumps: drawn.maxJumps,
+          status: 'active',
+          turnOrder,
+          currentTurnIndex: 0,
+          currentTurnPlayerId: turnOrder[0],
+          turnVersion: 1,
+          totalMoves: 0,
+          turnStartedAt: now,
+          startedAt: now,
+        },
+      });
+
+      return { gameId: created.id, previousGameId: latestRound?.id ?? null };
+    });
+
+    const loaded = await this.getGameById(gameId, input.hostPlayerId);
+    if (!loaded) {
+      throw new MultiplayerDomainError('GAME_NOT_FOUND', 404, 'Partida não encontrada.');
+    }
+    return { game: loaded, previousGameId };
   }
 
   private async fetchPublicGame(gameId: string, requesterPlayerId?: string): Promise<PublicMultiplayerGame | null> {
@@ -416,6 +887,21 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
           },
           orderBy: { moveNumber: 'asc' },
         },
+        series: {
+          include: {
+            scores: {
+              include: {
+                player: { select: { nickname: true, avatarId: true } },
+              },
+            },
+            rounds: {
+              include: {
+                winnerPlayer: { select: { nickname: true } },
+              },
+              orderBy: { roundNumber: 'asc' },
+            },
+          },
+        },
       },
     });
 
@@ -428,10 +914,71 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
       );
     }
 
+    const publicSeries = game.series
+      ? buildPublicSeries({
+          ...game.series,
+          roomCode: game.room.code,
+          roomPlayers: game.room.players,
+        })
+      : null;
+
     return buildPublicMultiplayerGame({
       ...game,
       roomCode: game.room.code,
+      series: publicSeries,
       roomPlayers: game.room.players,
+    });
+  }
+
+  async getLatestSeriesByRoomCode(
+    roomCode: string,
+    requesterPlayerId: string
+  ): Promise<PublicMultiplayerSeries | null> {
+    const room = await this.prisma.room.findUnique({
+      where: { code: roomCode },
+      include: {
+        players: {
+          include: {
+            player: { select: { nickname: true, avatarId: true } },
+          },
+        },
+        series: {
+          orderBy: { startedAt: 'desc' },
+          take: 1,
+          include: {
+            scores: {
+              include: {
+                player: { select: { nickname: true, avatarId: true } },
+              },
+            },
+            rounds: {
+              include: {
+                winnerPlayer: { select: { nickname: true } },
+              },
+              orderBy: { roundNumber: 'asc' },
+            },
+          },
+        },
+      },
+    });
+
+    if (!room) return null;
+    const isParticipant = room.players.some(
+      (p) => p.playerId === requesterPlayerId && p.status !== 'left'
+    );
+    if (!isParticipant) {
+      throw new MultiplayerDomainError(
+        'PLAYER_NOT_IN_GAME',
+        403,
+        'Você não faz parte desta sala.'
+      );
+    }
+
+    if (room.series.length === 0) return null;
+    return buildPublicSeries({
+      ...room.series[0],
+      roomCode: room.code,
+      roomPlayers: room.players,
     });
   }
 
@@ -459,6 +1006,7 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
         Array<{
           id: string;
           roomId: string;
+          seriesId: string | null;
           difficulty: string;
           startWord: string;
           targetWord: string;
@@ -471,7 +1019,7 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
           turnVersion: number;
           totalMoves: number;
         }>
-      >`SELECT "id", "roomId", "difficulty", "startWord", "targetWord", "optimalDistance", "maxJumps", "status", "turnOrder", "currentTurnIndex", "currentTurnPlayerId", "turnVersion", "totalMoves" FROM "MultiplayerGame" WHERE "id" = ${input.gameId} FOR UPDATE`;
+      >`SELECT "id", "roomId", "seriesId", "difficulty", "startWord", "targetWord", "optimalDistance", "maxJumps", "status", "turnOrder", "currentTurnIndex", "currentTurnPlayerId", "turnVersion", "totalMoves" FROM "MultiplayerGame" WHERE "id" = ${input.gameId} FOR UPDATE`;
 
       if (locked.length === 0) {
         throw new MultiplayerDomainError('GAME_NOT_FOUND', 404, 'Partida não encontrada.');
@@ -540,10 +1088,51 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
         },
       });
 
-      if (adv.outcome !== 'continue') {
+      if (adv.outcome === 'won' && g.seriesId) {
+        const lockedSeries = await tx.$queryRaw<
+          Array<{ id: string; status: string; targetWins: number }>
+        >`SELECT "id", "status", "targetWins" FROM "MultiplayerSeries" WHERE "id" = ${g.seriesId} FOR UPDATE`;
+
+        if (lockedSeries.length > 0 && lockedSeries[0].status === 'in_progress') {
+          const updatedScore = await tx.multiplayerSeriesScore.upsert({
+            where: {
+              seriesId_playerId: {
+                seriesId: g.seriesId,
+                playerId: input.playerId,
+              },
+            },
+            create: {
+              seriesId: g.seriesId,
+              playerId: input.playerId,
+              wins: 1,
+            },
+            update: {
+              wins: { increment: 1 },
+            },
+          });
+
+          if (updatedScore.wins >= lockedSeries[0].targetWins) {
+            await tx.multiplayerSeries.update({
+              where: { id: g.seriesId },
+              data: {
+                status: 'finished',
+                winnerPlayerId: input.playerId,
+                finishedAt: now,
+                updatedAt: now,
+              },
+            });
+            // Mantém a sala aberta e os jogadores conectados para uma possível nova série
+            await tx.room.update({
+              where: { id: g.roomId },
+              data: { status: 'waiting', updatedAt: now },
+            });
+          }
+        }
+      } else if (adv.outcome !== 'continue' && !g.seriesId) {
+        // Compatibilidade com partidas legadas sem série: mantém a sala aberta
         await tx.room.update({
           where: { id: g.roomId },
-          data: { status: 'finished', updatedAt: now },
+          data: { status: 'waiting', updatedAt: now },
         });
       }
 
@@ -635,7 +1224,7 @@ export class PrismaMultiplayerStore implements MultiplayerStore {
       const lockedGames = await tx.$queryRaw<Array<{ id: string; roomId: string; status: string }>>`
         SELECT "id", "roomId", "status" FROM "MultiplayerGame" WHERE "id" = ${gameId} FOR UPDATE
       `;
-      if (lockedGames.length === 0 || lockedGames[0].status === 'finished') return null;
+      if (lockedGames.length === 0) return null;
       const game = lockedGames[0];
 
       const rp = await tx.roomPlayer.findUnique({
@@ -711,6 +1300,8 @@ export class InMemoryMultiplayerStore implements MultiplayerStore {
       id: string;
       roomId: string;
       roomCode: string;
+      seriesId: string | null;
+      roundNumber: number;
       difficulty: DifficultyId;
       startWord: string;
       targetWord: string;
@@ -784,6 +1375,26 @@ export class InMemoryMultiplayerStore implements MultiplayerStore {
     });
   }
 
+  async startNextRound(): Promise<StartRoundResult> {
+    throw new MultiplayerDomainError(
+      'SERIES_NOT_FOUND',
+      501,
+      'InMemoryMultiplayerStore não suporta múltiplas rodadas.'
+    );
+  }
+
+  async startNewSeries(): Promise<StartRoundResult> {
+    throw new MultiplayerDomainError(
+      'SERIES_NOT_FOUND',
+      501,
+      'InMemoryMultiplayerStore não suporta séries.'
+    );
+  }
+
+  async getLatestSeriesByRoomCode(): Promise<PublicMultiplayerSeries | null> {
+    return null;
+  }
+
   async startGame(input: StartMultiplayerGameInput): Promise<PublicMultiplayerGame> {
     const room = await this.roomSnapshotLookup(input.roomCode);
     if (!room) {
@@ -825,6 +1436,8 @@ export class InMemoryMultiplayerStore implements MultiplayerStore {
       id: crypto.randomUUID(),
       roomId: room.id,
       roomCode: room.code,
+      seriesId: null,
+      roundNumber: 1,
       difficulty: room.difficulty,
       startWord: drawn.startWord,
       targetWord: drawn.targetWord,
@@ -921,12 +1534,12 @@ export class InMemoryMultiplayerStore implements MultiplayerStore {
       g.result = 'won';
       g.winnerPlayerId = input.playerId;
       g.finishedAt = now;
-      this.roomStatusUpdater?.(g.roomCode, 'finished');
+      this.roomStatusUpdater?.(g.roomCode, 'waiting');
     } else if (adv.outcome === 'no_winner') {
       g.status = 'finished';
       g.result = 'no_winner';
       g.finishedAt = now;
-      this.roomStatusUpdater?.(g.roomCode, 'finished');
+      this.roomStatusUpdater?.(g.roomCode, 'waiting');
     }
 
     const pub = await this.toPublic(g);

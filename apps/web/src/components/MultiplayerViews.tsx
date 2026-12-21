@@ -10,6 +10,7 @@ import {
   Lock,
   Play,
   Share2,
+  Trophy,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -21,10 +22,14 @@ import {
   createRoomApi,
   joinRoomApi,
   leaveRoomApi,
+  SERIES_FORMAT_META,
   updateRoomApi,
   type PublicRoom,
   type RoomVisibility,
+  type SeriesFormat,
 } from '../services/roomApi';
+
+const SERIES_FORMATS: SeriesFormat[] = ['best_of_3', 'best_of_5', 'best_of_7'];
 
 export const CreateRoomView: React.FC<{
   onBack: () => void;
@@ -32,6 +37,7 @@ export const CreateRoomView: React.FC<{
 }> = ({ onBack, onCreated }) => {
   const [visibility, setVisibility] = useState<RoomVisibility>('private');
   const [difficulty, setDifficulty] = useState<DifficultyId>('facil');
+  const [seriesFormat, setSeriesFormat] = useState<SeriesFormat>('best_of_3');
   const [maxPlayers, setMaxPlayers] = useState<number>(4);
   const [error, setError] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -41,7 +47,7 @@ export const CreateRoomView: React.FC<{
     setError('');
     setIsCreating(true);
     try {
-      const room = await createRoomApi({ visibility, difficulty, maxPlayers });
+      const room = await createRoomApi({ visibility, difficulty, seriesFormat, maxPlayers });
       onCreated(room);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao criar sala.');
@@ -51,9 +57,10 @@ export const CreateRoomView: React.FC<{
   };
 
   return (
-    <section aria-labelledby="create-room-title" className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-        <h1 id="create-room-title" className="text-xl font-extrabold sm:text-2xl">
+    <section aria-labelledby="create-room-title" className="space-y-5 animate-fade-in">
+      <div className="glass-panel relative overflow-hidden rounded-3xl p-5 shadow-xl sm:p-6">
+        <div className="pointer-events-none absolute -top-12 -right-12 h-32 w-32 rounded-full bg-cyan-500/15 blur-2xl" />
+        <h1 id="create-room-title" className="text-xl font-black sm:text-2xl">
           Criar sala multiplayer
         </h1>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
@@ -131,6 +138,34 @@ export const CreateRoomView: React.FC<{
             </div>
           </div>
 
+          <div>
+            <span className="block text-sm font-semibold">Formato da série</span>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {SERIES_FORMATS.map((fmt) => {
+                const meta = SERIES_FORMAT_META[fmt];
+                const selected = seriesFormat === fmt;
+                return (
+                  <button
+                    key={fmt}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setSeriesFormat(fmt)}
+                    className={`flex flex-col items-center rounded-xl border p-2.5 text-center transition ${
+                      selected
+                        ? 'border-cyan-500 bg-cyan-500/15 text-cyan-800 ring-1 ring-cyan-500/30 dark:text-cyan-200'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300'
+                    }`}
+                  >
+                    <span className="text-xs font-black sm:text-sm">{meta.label}</span>
+                    <span className="mt-0.5 text-[10px] font-semibold opacity-80">
+                      {meta.targetWins} vitórias
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {error && (
             <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-400">
               {error}
@@ -185,9 +220,10 @@ export const JoinRoomView: React.FC<{
   };
 
   return (
-    <section aria-labelledby="join-room-title" className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-        <h1 id="join-room-title" className="text-xl font-extrabold sm:text-2xl">
+    <section aria-labelledby="join-room-title" className="space-y-5 animate-fade-in">
+      <div className="glass-panel relative overflow-hidden rounded-3xl p-5 shadow-xl sm:p-6">
+        <div className="pointer-events-none absolute -top-12 -left-12 h-32 w-32 rounded-full bg-indigo-500/15 blur-2xl" />
+        <h1 id="join-room-title" className="text-xl font-black sm:text-2xl">
           Entrar em uma sala
         </h1>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
@@ -287,6 +323,7 @@ export const RoomLobbyView: React.FC<{
 
   const handleHostUpdate = async (patch: {
     difficulty?: DifficultyId;
+    seriesFormat?: SeriesFormat;
     maxPlayers?: number;
     action?: 'start_preparing' | 'cancel';
   }) => {
@@ -334,13 +371,13 @@ export const RoomLobbyView: React.FC<{
   };
 
   return (
-    <section aria-labelledby="lobby-title" className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+    <section aria-labelledby="lobby-title" className="space-y-5 animate-fade-in">
+      <div className="glass-panel relative overflow-hidden rounded-3xl p-5 shadow-xl sm:p-6">
         {/* Cabeçalho da sala */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200/80 pb-4 dark:border-slate-700/60">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-lg bg-emerald-100 px-2.5 py-1 font-mono text-sm font-extrabold tracking-widest text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+              <span className="rounded-xl bg-cyan-500/15 px-3 py-1 font-mono text-sm font-black tracking-widest text-cyan-800 ring-1 ring-cyan-500/30 dark:text-cyan-300">
                 {room.code}
               </span>
               <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
@@ -353,6 +390,11 @@ export const RoomLobbyView: React.FC<{
                     <Globe className="h-3 w-3" aria-hidden="true" /> Pública
                   </>
                 )}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2.5 py-1 text-xs font-bold text-indigo-800 ring-1 ring-indigo-500/30 dark:text-indigo-200">
+                <Trophy className="h-3 w-3" aria-hidden="true" />
+                {SERIES_FORMAT_META[room.seriesFormat]?.label ?? 'Melhor de 3'} •{' '}
+                {room.targetWins} vitórias
               </span>
               <span
                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
@@ -496,7 +538,7 @@ export const RoomLobbyView: React.FC<{
         {isHost && room.status === 'waiting' && (
           <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/40">
             <h2 className="text-sm font-bold">Controles do anfitrião</h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label htmlFor="lobby-difficulty-select" className="block text-xs font-semibold">
                   Alterar dificuldade
@@ -513,6 +555,27 @@ export const RoomLobbyView: React.FC<{
                   {DIFFICULTY_LIST.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.label} ({d.wordLength} letras)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="lobby-series-format-select" className="block text-xs font-semibold">
+                  Formato da série
+                </label>
+                <select
+                  id="lobby-series-format-select"
+                  value={room.seriesFormat}
+                  disabled={isUpdating}
+                  onChange={(e) =>
+                    void handleHostUpdate({ seriesFormat: e.target.value as SeriesFormat })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:text-sm"
+                >
+                  {SERIES_FORMATS.map((fmt) => (
+                    <option key={fmt} value={fmt}>
+                      {SERIES_FORMAT_META[fmt].label} ({SERIES_FORMAT_META[fmt].targetWins} vitórias)
                     </option>
                   ))}
                 </select>

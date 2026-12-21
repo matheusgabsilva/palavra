@@ -4,7 +4,7 @@ import { extractPlayerToken } from '../players/playerAuth.js';
 import type { PlayerStore, PublicPlayer } from '../players/playerStore.js';
 import type { RoomStore } from '../rooms/roomStore.js';
 import type { RoomSseHub } from '../rooms/roomSseHub.js';
-import { isValidRoomCode, normalizeRoomCode } from '../rooms/roomTypes.js';
+import { isValidRoomCode, isValidSeriesFormat, normalizeRoomCode } from '../rooms/roomTypes.js';
 import type { MultiplayerStore } from './multiplayerStore.js';
 import type { MultiplayerSseHub } from './multiplayerSseHub.js';
 import { MultiplayerDomainError } from './multiplayerTypes.js';
@@ -113,6 +113,125 @@ export function registerMultiplayerRoutes(
     }
   });
 
+  app.post<{ Params: { code: string } }>(
+    '/api/v1/rooms/:code/rounds/next',
+    async (request, reply) => {
+      const player = await authenticatePlayer(request, reply, playerStore);
+      if (!player) return;
+
+      const code = normalizeRoomCode(request.params.code);
+      if (!isValidRoomCode(code)) {
+        return reply.status(400).send({
+          code: 'INVALID_ROOM_CODE',
+          message: 'Código de sala inválido.',
+        });
+      }
+
+      try {
+        const { game, previousGameId } = await multiplayerStore.startNextRound({
+          roomCode: code,
+          hostPlayerId: player.id,
+          generator,
+          graph,
+        });
+
+        const updatedRoom = await roomStore.getRoomByCode(code);
+        roomSseHub.broadcast(code, 'room_updated', {
+          room: updatedRoom,
+          gameId: game.id,
+          event: 'round_started',
+        });
+        if (previousGameId) {
+          multiplayerSseHub.broadcast(previousGameId, 'round_started', { game });
+        }
+        multiplayerSseHub.broadcast(game.id, 'game_started', { game });
+
+        return reply.status(201).send({ game, room: updatedRoom });
+      } catch (err) {
+        return handleMultiplayerError(reply, err);
+      }
+    }
+  );
+
+  app.post<{
+    Params: { code: string };
+    Body: { seriesFormat?: unknown };
+  }>('/api/v1/rooms/:code/series/new', async (request, reply) => {
+    const player = await authenticatePlayer(request, reply, playerStore);
+    if (!player) return;
+
+    const code = normalizeRoomCode(request.params.code);
+    if (!isValidRoomCode(code)) {
+      return reply.status(400).send({
+        code: 'INVALID_ROOM_CODE',
+        message: 'Código de sala inválido.',
+      });
+    }
+
+    const { seriesFormat } = request.body ?? {};
+    if (seriesFormat !== undefined && !isValidSeriesFormat(seriesFormat)) {
+      return reply.status(400).send({
+        code: 'INVALID_SERIES_FORMAT',
+        message: 'Formato de série inválido. Use best_of_3, best_of_5 ou best_of_7.',
+      });
+    }
+
+    try {
+      const { game, previousGameId } = await multiplayerStore.startNewSeries({
+        roomCode: code,
+        hostPlayerId: player.id,
+        seriesFormat: seriesFormat as never,
+        generator,
+        graph,
+      });
+
+      const updatedRoom = await roomStore.getRoomByCode(code);
+      roomSseHub.broadcast(code, 'room_updated', {
+        room: updatedRoom,
+        gameId: game.id,
+        event: 'series_started',
+      });
+      if (previousGameId) {
+        multiplayerSseHub.broadcast(previousGameId, 'series_started', { game });
+        multiplayerSseHub.broadcast(previousGameId, 'round_started', { game });
+      }
+      multiplayerSseHub.broadcast(game.id, 'game_started', { game });
+
+      return reply.status(201).send({ game, room: updatedRoom });
+    } catch (err) {
+      return handleMultiplayerError(reply, err);
+    }
+  });
+
+  app.get<{ Params: { code: string } }>(
+    '/api/v1/rooms/:code/series',
+    async (request, reply) => {
+      const player = await authenticatePlayer(request, reply, playerStore);
+      if (!player) return;
+
+      const code = normalizeRoomCode(request.params.code);
+      if (!isValidRoomCode(code)) {
+        return reply.status(400).send({
+          code: 'INVALID_ROOM_CODE',
+          message: 'Código de sala inválido.',
+        });
+      }
+
+      try {
+        const series = await multiplayerStore.getLatestSeriesByRoomCode(code, player.id);
+        if (!series) {
+          return reply.status(404).send({
+            code: 'SERIES_NOT_FOUND',
+            message: 'Nenhuma série encontrada para esta sala.',
+          });
+        }
+        return { series };
+      } catch (err) {
+        return handleMultiplayerError(reply, err);
+      }
+    }
+  );
+
   app.get<{ Params: { code: string } }>('/api/v1/rooms/:code/game', async (request, reply) => {
     const player = await authenticatePlayer(request, reply, playerStore);
     if (!player) return;
@@ -178,6 +297,19 @@ export function registerMultiplayerRoutes(
       if (result.outcome === 'won') {
         multiplayerSseHub.broadcast(result.game.id, 'game_won', { game: result.game });
         multiplayerSseHub.broadcast(result.game.id, 'game_finished', { game: result.game });
+        if (result.game.series?.status === 'finished') {
+          multiplayerSseHub.broadcast(result.game.id, 'series_finished', {
+            game: result.game,
+            series: result.game.series,
+          });
+          const updatedRoom = await roomStore.getRoomByCode(result.game.roomCode);
+          if (updatedRoom) {
+            roomSseHub.broadcast(result.game.roomCode, 'room_updated', {
+              room: updatedRoom,
+              event: 'series_finished',
+            });
+          }
+        }
       } else if (result.outcome === 'no_winner') {
         multiplayerSseHub.broadcast(result.game.id, 'game_finished', { game: result.game });
       } else {

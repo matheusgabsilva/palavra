@@ -9,7 +9,7 @@
     "start": "node --env-file=../../.env dist/server.js",
     "prisma:generate": "prisma generate",
     "dictionary:import": "tsc && node dist/modules/dictionary/cli.js",
-    "test": "tsx --test tests/dictionary.test.ts tests/api.test.ts tests/prismaGameStore.test.ts tests/ai.test.ts tests/admin.test.ts tests/familiarity.test.ts tests/players.test.ts tests/rooms.test.ts tests/multiplayer.test.ts",
+    "test": "tsx --test tests/dictionary.test.ts tests/api.test.ts tests/prismaGameStore.test.ts tests/ai.test.ts tests/admin.test.ts tests/familiarity.test.ts tests/players.test.ts tests/rooms.test.ts tests/multiplayer.test.ts tests/series.test.ts tests/phase19.homologation.test.ts",
     "test:pg": "tsx --env-file=.env --test tests/postgres.integration.test.ts"
   },
   "dependencies": {

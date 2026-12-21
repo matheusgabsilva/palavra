@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- Gradiente compartilhado com Quem Sou? (Roxo/Azul -> Ciano) -->
+    <linearGradient id="cnpBgGrad" x1="85%" y1="10%" x2="15%" y2="90%">
+      <stop offset="0%" stop-color="#5B4DF2" />
+      <stop offset="50%" stop-color="#4374E0" />
+      <stop offset="100%" stop-color="#3BA9DC" />
+    </linearGradient>
+
+    <linearGradient id="cnpBorderHighlight" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#8FA0FF" stop-opacity="0.75" />
+      <stop offset="30%" stop-color="#5B4DF2" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#2980B9" stop-opacity="0.35" />
+    </linearGradient>
+
+    <!-- Gradiente 3D coral/esmeralda para os degraus da escada -->
+    <linearGradient id="cnpCoralGrad" x1="30%" y1="15%" x2="70%" y2="85%">
+      <stop offset="0%" stop-color="#FF758F" />
+      <stop offset="45%" stop-color="#FA4664" />
+      <stop offset="100%" stop-color="#D92643" />
+    </linearGradient>
+
+    <linearGradient id="cnpTileGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E2E8F0" />
+    </linearGradient>
+
+    <filter id="cnpCardShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#1E5288" flood-opacity="0.35" />
+    </filter>
+
+    <filter id="cnpElemShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="-4" dy="8" stdDeviation="7" flood-color="#1A3673" flood-opacity="0.45" />
+    </filter>
+  </defs>
+
+  <!-- Base squircle 3D idêntica à do projeto irmão Quem Sou? -->
+  <rect x="38" y="38" width="436" height="436" rx="114" ry="114" fill="url(#cnpBgGrad)" stroke="url(#cnpBorderHighlight)" stroke-width="4" filter="url(#cnpCardShadow)" />
+
+  <!-- Escada de blocos 3D estilizada (C -> P) -->
+  <g filter="url(#cnpElemShadow)">
+    <!-- Degrau superior -->
+    <rect x="132" y="138" width="144" height="58" rx="18" fill="url(#cnpTileGrad)" />
+    <rect x="292" y="138" width="88" height="58" rx="18" fill="url(#cnpCoralGrad)" />
+
+    <!-- Degrau central -->
+    <rect x="132" y="227" width="88" height="58" rx="18" fill="url(#cnpCoralGrad)" />
+    <rect x="236" y="227" width="144" height="58" rx="18" fill="url(#cnpTileGrad)" />
+
+    <!-- Degrau inferior -->
+    <rect x="132" y="316" width="144" height="58" rx="18" fill="url(#cnpTileGrad)" />
+    <rect x="292" y="316" width="88" height="58" rx="18" fill="#10B981" />
+  </g>
+</svg>

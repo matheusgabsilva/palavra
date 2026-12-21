@@ -9,6 +9,9 @@ import type { MultiplayerStore } from './multiplayerStore.js';
 export type MultiplayerSseEventName =
   | 'game_snapshot'
   | 'game_started'
+  | 'round_started'
+  | 'series_started'
+  | 'series_finished'
   | 'turn_changed'
   | 'move_submitted'
   | 'move_rejected'

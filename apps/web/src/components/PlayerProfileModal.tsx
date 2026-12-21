@@ -37,6 +37,8 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
 
   if (!isOpen) return null;
 
+  const selectedOption = AVATAR_OPTIONS.find((a) => a.id === avatarId) ?? AVATAR_OPTIONS[0];
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -56,23 +58,30 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="player-profile-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900 sm:p-6 animate-fade-in">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <PlayerAvatar avatarId={avatarId} size="md" />
+      <div className="glass-panel relative w-full max-w-md overflow-hidden rounded-3xl p-5 shadow-2xl sm:p-6">
+        {/* Brilho ambiente inspirado no Quem Sou? */}
+        <div className="pointer-events-none absolute -top-12 -left-12 h-32 w-32 rounded-full bg-cyan-500/20 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-12 -right-12 h-32 w-32 rounded-full bg-indigo-500/20 blur-2xl" />
+
+        <div className="relative flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <PlayerAvatar avatarId={avatarId} size="lg" />
             <div>
-              <h2 id="player-profile-title" className="text-base font-extrabold sm:text-lg">
+              <span className="inline-block rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
+                {selectedOption.label}
+              </span>
+              <h2 id="player-profile-title" className="mt-0.5 text-lg font-black sm:text-xl">
                 {mode === 'create' ? 'Crie seu perfil de jogador' : 'Editar perfil'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {mode === 'create'
-                  ? 'Sem cadastro tradicional: escolha um apelido e avatar para salvar sua identidade.'
-                  : 'Atualize seu apelido ou avatar a qualquer momento.'}
+                  ? 'Escolha um apelido e personagem para jogar e entrar em salas.'
+                  : 'Personalize seu apelido e personagem quando quiser.'}
               </p>
             </div>
           </div>
@@ -81,16 +90,16 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Fechar perfil"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="relative mt-5 space-y-4">
           <div>
-            <label htmlFor="player-nickname-input" className="block text-sm font-semibold">
+            <label htmlFor="player-nickname-input" className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
               Apelido (2 a 24 caracteres)
             </label>
             <input
@@ -103,13 +112,15 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 setError('');
               }}
               placeholder="Ex.: Jogador_01"
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 caret-emerald-600 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:caret-emerald-400 dark:focus:bg-slate-900"
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-slate-900 placeholder:text-slate-400 caret-cyan-600 focus:border-cyan-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-500/25 dark:border-slate-700/80 dark:bg-[#0b0f19]/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:caret-cyan-400 dark:focus:bg-[#0b0f19]"
             />
           </div>
 
           <div>
-            <span className="block text-sm font-semibold">Escolha seu avatar</span>
-            <div className="mt-2 grid grid-cols-4 gap-2">
+            <span className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              Escolha seu personagem
+            </span>
+            <div className="mt-2 grid grid-cols-4 gap-2.5">
               {AVATAR_OPTIONS.map((opt) => {
                 const selected = avatarId === opt.id;
                 return (
@@ -119,14 +130,14 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                     aria-pressed={selected}
                     aria-label={`Avatar ${opt.label}`}
                     onClick={() => setAvatarId(opt.id)}
-                    className={`flex flex-col items-center gap-1 rounded-xl border p-2 text-[11px] font-semibold transition-all ${
+                    className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-[11px] font-bold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                       selected
-                        ? 'border-emerald-600 bg-emerald-50/70 text-emerald-800 ring-2 ring-emerald-500/20 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400'
+                        ? 'animate-avatar-pop border-cyan-500 bg-cyan-500/15 text-cyan-800 ring-2 ring-cyan-400/60 shadow-lg shadow-cyan-500/20 dark:border-cyan-400 dark:bg-cyan-500/20 dark:text-cyan-200'
+                        : 'border-slate-200 bg-white/80 text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700/60 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-700/80'
                     }`}
                   >
-                    <PlayerAvatar avatarId={opt.id} size="sm" />
-                    <span>{opt.label}</span>
+                    <PlayerAvatar avatarId={opt.id} size="md" />
+                    <span className="truncate">{opt.label}</span>
                   </button>
                 );
               })}
@@ -144,7 +155,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 sm:text-sm"
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 sm:text-sm"
               >
                 Cancelar
               </button>
@@ -152,7 +163,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 sm:text-sm"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg shadow-cyan-500/20 hover:from-cyan-400 hover:to-emerald-400 disabled:opacity-60 sm:text-sm"
             >
               {isSaving ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
